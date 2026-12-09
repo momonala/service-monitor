@@ -53,7 +53,7 @@
                     <svg class="metric__icon" aria-hidden="true"><use href="#icon-${tile.icon}"></use></svg>
                     <span class="metric__label">${labelHtmlFor(tile)}</span>
                 </span>
-                <span class="metric__value t-digit-group" data-role="value">—</span>
+                <span class="metric__value t-subtle-number" data-role="value">—</span>
                 ${tile.sub !== false ? '<span class="metric__sub" data-role="sub"></span>' : ''}
                 ${barHtmlFor(tile)}
             `;
@@ -84,7 +84,7 @@
 
         const valueEl = tile.querySelector('[data-role="value"]');
         if (window.SMTransitions) {
-            window.SMTransitions.setDigits(valueEl, value);
+            window.SMTransitions.setNumber(valueEl, value);
         } else {
             valueEl.textContent = value;
         }
@@ -238,8 +238,14 @@
         const summary = panel.querySelector('.metric-breakdown__summary');
         const list = panel.querySelector('.metric-breakdown__list');
         const tiles = container.querySelectorAll('.metric--button');
+        const accordion = panel.closest('.t-acc');
         let openMetric = null;
         let request = null;
+
+        function setOpen(open) {
+            window.SMTransitions?.setAccordionOpen(accordion, open);
+            panel.inert = !open;
+        }
 
         function syncSummary() {
             if (!summary || !openMetric) return;
@@ -251,13 +257,14 @@
             tile.setAttribute('aria-controls', panel.id);
             tile.setAttribute('aria-expanded', 'false');
         }
+        setOpen(false);
 
         container.addEventListener('click', (event) => {
             const tile = event.target.closest('.metric--button');
             if (!tile) return;
             const metric = tile.dataset.metric;
             openMetric = openMetric === metric ? null : metric;
-            panel.hidden = openMetric == null;
+            setOpen(openMetric != null);
             for (const t of tiles) t.setAttribute('aria-expanded', String(t.dataset.metric === openMetric));
             request?.abort();
             request = null;

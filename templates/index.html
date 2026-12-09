@@ -141,7 +141,7 @@
                     <summary class="sidebar-health__toggle">
                         <span class="sidebar-health__more">Show more</span>
                         <span class="sidebar-health__less">Show less</span>
-                        <span class="sidebar-health__count" id="sidebarHealthCount" hidden></span>
+                        <span class="sidebar-health__count t-text-soft" id="sidebarHealthCount" hidden></span>
                     </summary>
                     <div class="sidebar-host__line" id="sidebarHostOs"></div>
                     <div class="sidebar-host__line" id="sidebarHostPython"></div>
@@ -154,7 +154,7 @@
             <div class="sidebar-ip" id="sidebarIp" hidden>
                 <svg class="sidebar-row__icon" aria-hidden="true"><use href="#icon-wifi"></use></svg>
                 <span class="sidebar-ip__value" id="sidebarIpValue"></span>
-                <button type="button" class="sidebar-row-button" id="sidebarIpCopy" title="Copy IP address">Copy</button>
+                <button type="button" class="sidebar-row-button t-morph" id="sidebarIpCopy" title="Copy IP address">Copy</button>
             </div>
 
             <!-- Last reboot -->
@@ -180,7 +180,7 @@
             </div>
 
             <!-- Search Services -->
-            <div class="sidebar__search">
+            <div class="sidebar__search" data-gesture-ignore>
                 <input type="text" id="serviceSearch" placeholder="Search services…" aria-label="Search services">
             </div>
 
@@ -362,10 +362,16 @@
                         <div id="systemMetrics" class="metric-grid metric-grid--system" aria-busy="true" aria-live="polite">
                             <p class="metric-grid__placeholder">Loading system info…</p>
                         </div>
-                        <div class="metric-breakdown" id="metricBreakdown" hidden>
-                            <h3 class="metric-breakdown__title" id="metricBreakdownTitle"></h3>
-                            <p class="metric-breakdown__summary" id="metricBreakdownSummary"></p>
-                            <ol class="metric-breakdown__list" id="metricBreakdownList"></ol>
+                        <div class="t-acc" data-open="false">
+                            <div class="t-acc-panel">
+                                <div class="t-acc-panel-inner">
+                                    <div class="metric-breakdown" id="metricBreakdown" inert>
+                                        <h3 class="metric-breakdown__title" id="metricBreakdownTitle"></h3>
+                                        <p class="metric-breakdown__summary" id="metricBreakdownSummary"></p>
+                                        <ol class="metric-breakdown__list" id="metricBreakdownList"></ol>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                         <div class="system-chart" id="systemChart">
                             <div class="system-chart__body" id="systemChartBody">
@@ -391,10 +397,16 @@
                     <section class="dash-section" id="r2UsageSection" hidden>
                         <h2 class="sr-only">Cloudflare R2 usage this month</h2>
                         <div id="r2Usage" class="metric-grid metric-grid--r2" aria-busy="true" aria-live="polite"></div>
-                        <div class="metric-breakdown" id="r2Breakdown" hidden>
-                            <h3 class="metric-breakdown__title"></h3>
-                            <p class="metric-breakdown__summary"></p>
-                            <ol class="metric-breakdown__list"></ol>
+                        <div class="t-acc" data-open="false">
+                            <div class="t-acc-panel">
+                                <div class="t-acc-panel-inner">
+                                    <div class="metric-breakdown" id="r2Breakdown" inert>
+                                        <h3 class="metric-breakdown__title"></h3>
+                                        <p class="metric-breakdown__summary"></p>
+                                        <ol class="metric-breakdown__list"></ol>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </section>
 
@@ -428,7 +440,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <script src="{{ url_for('static', filename='notifications.js') }}" defer></script>
     <script src="{{ url_for('static', filename='transitions.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='ui-shell.js') }}" defer></script>
+    <script type="module" src="{{ url_for('static', filename='ui-shell.js') }}"></script>
     <script src="{{ url_for('static', filename='services-list.js') }}" defer></script>
     <script src="{{ url_for('static', filename='log-stream-connection.js') }}" defer></script>
     <script src="{{ url_for('static', filename='log-stream.js') }}" defer></script>

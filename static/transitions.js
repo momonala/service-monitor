@@ -249,31 +249,129 @@
         });
     }
 
-    // ── Number pop-in (02) ────────────────────────────────────────────
-    // Metric tile values re-enter from below with a blur whenever they
-    // change. Unchanged values are left alone so a steady reading doesn't
-    // flicker on every poll.
+    // ── Number subtle change (36) ─────────────────────────────────────
+    // Metric tile values, which change on every poll. Only the changed
+    // characters cross-fade, rising or falling with the value.
 
-    function setDigits(group, text) {
+    function setNumber(group, text) {
         const next = String(text);
-        if (group.dataset.value === next) return;
+        const prev = group.dataset.value;
+        if (prev === next) return;
         group.dataset.value = next;
 
+        const sameLength = prev !== undefined && prev.length === next.length;
+        const delta = parseFloat(next) - parseFloat(prev);
+        group.style.setProperty('--subtle-dir', delta < 0 ? '-1' : '1');
+        group.setAttribute('aria-label', next);
         group.classList.remove('is-animating');
         group.replaceChildren();
 
-        const chars = next.split('');
-        chars.forEach((char, i) => {
-            const span = document.createElement('span');
-            span.className = 't-digit';
-            span.textContent = char === ' ' ? ' ' : char;
-            if (i === chars.length - 2) span.dataset.stagger = '1';
-            else if (i === chars.length - 1) span.dataset.stagger = '2';
-            group.appendChild(span);
+        [...next].forEach((ch, i) => {
+            if (sameLength && prev[i] === ch) {
+                group.append(ch);
+                return;
+            }
+            const slot = document.createElement('span');
+            slot.className = 't-subtle-slot';
+            if (sameLength) {
+                const old = document.createElement('span');
+                old.className = 't-subtle-old';
+                old.setAttribute('aria-hidden', 'true');
+                old.textContent = prev[i];
+                slot.appendChild(old);
+            }
+            const fresh = document.createElement('span');
+            fresh.className = 't-subtle-new';
+            fresh.textContent = ch;
+            slot.appendChild(fresh);
+            group.appendChild(slot);
         });
 
         void group.offsetHeight;  // force reflow so the animation replays
         group.classList.add('is-animating');
+    }
+
+    // ── Text morph (33) ───────────────────────────────────────────────
+    // "Copy" → "Copied": the shared letters stay put, only the differing
+    // tail cross-blurs while its width eases.
+
+    function morphText(el, next) {
+        const prev = el.dataset.text ?? el.textContent;
+        if (prev === next) return;
+        el.dataset.text = next;
+        clearTimeout(el._morphTimer);
+
+        let a = 0;
+        while (a < prev.length && a < next.length && prev[a] === next[a]) a++;
+        let b = 0;
+        while (b < prev.length - a && b < next.length - a
+               && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++;
+
+        const swap = document.createElement('span');
+        swap.className = 't-morph-swap';
+        const out = document.createElement('span');
+        out.className = 't-morph-old';
+        out.setAttribute('aria-hidden', 'true');
+        out.textContent = prev.slice(a, prev.length - b);
+        const inn = document.createElement('span');
+        inn.className = 't-morph-new';
+        inn.textContent = next.slice(a, next.length - b);
+        swap.append(out, inn);
+
+        el.textContent = '';
+        el.append(next.slice(0, a), swap, next.slice(next.length - b));
+
+        swap.style.width = `${out.getBoundingClientRect().width}px`;
+        void swap.offsetWidth;  // force reflow so the width transitions
+        swap.classList.add('is-morphing');
+        swap.style.width = `${inn.getBoundingClientRect().width}px`;
+
+        el._morphTimer = setTimeout(() => {
+            el.textContent = next;
+        }, Math.max(num('--text-morph-dur', 180), num('--text-morph-resize-dur', 240)) + 40);
+    }
+
+    /** Show `confirmed` on a .t-morph label for a moment, then morph back. */
+    function flashLabel(el, confirmed, holdMs = 1200) {
+        const resting = el.dataset.restingText ?? el.textContent;
+        el.dataset.restingText = resting;
+        clearTimeout(el._flashTimer);
+        morphText(el, confirmed);
+        el._flashTimer = setTimeout(() => morphText(el, resting), holdMs);
+    }
+
+    // ── Text swap soft (34) ───────────────────────────────────────────
+    // A value that changes in place with no movement (the sidebar
+    // "N issues" count).
+
+    function softSwap(el, next) {
+        const prev = el.dataset.text ?? el.textContent;
+        if (prev === next) return;
+        el.dataset.text = next;
+        clearTimeout(el._softTimer);
+
+        const out = document.createElement('span');
+        out.className = 't-text-soft-old';
+        out.setAttribute('aria-hidden', 'true');
+        out.textContent = prev;
+        const inn = document.createElement('span');
+        inn.className = 't-text-soft-new';
+        inn.textContent = next;
+
+        const w0 = el.getBoundingClientRect().width;
+        el.classList.remove('is-swapping');
+        el.replaceChildren(out, inn);
+        const w1 = inn.getBoundingClientRect().width;
+        el.style.width = `${w0}px`;
+        void el.offsetWidth;  // force reflow so every transition runs
+        el.classList.add('is-swapping');
+        el.style.width = `${w1}px`;
+
+        el._softTimer = setTimeout(() => {
+            el.classList.remove('is-swapping');
+            el.style.removeProperty('width');
+            el.textContent = next;
+        }, Math.max(num('--text-soft-dur', 200), num('--text-soft-resize-dur', 240)) + 40);
     }
 
     // ── Error state shake (12) ────────────────────────────────────────
@@ -608,7 +706,10 @@
         movePill,
         attachSkeleton,
         revealSkeleton,
-        setDigits,
+        setNumber,
+        morphText,
+        flashLabel,
+        softSwap,
         shakeError,
         setupInputClear,
         setupAvatarGroup,

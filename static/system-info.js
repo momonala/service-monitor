@@ -64,8 +64,7 @@
             ipCopyBound = true;
             copyBtn.addEventListener('click', () => {
                 navigator.clipboard?.writeText(value.textContent).then(() => {
-                    copyBtn.textContent = 'Copied';
-                    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+                    window.SMTransitions.flashLabel(copyBtn, 'Copied');
                 });
             });
         }
@@ -238,8 +237,14 @@
         }));
 
         const issues = items.filter((item) => item.level === 'warn' || item.level === 'crit');
+        const countText = `${issues.length} issue${issues.length === 1 ? '' : 's'}`;
+        if (count.hidden) {
+            count.textContent = countText;
+            count.dataset.text = countText;
+        } else {
+            window.SMTransitions.softSwap(count, countText);
+        }
         count.hidden = issues.length === 0;
-        count.textContent = `${issues.length} issue${issues.length === 1 ? '' : 's'}`;
         count.classList.toggle('sidebar-health__count--crit', issues.some((item) => item.level === 'crit'));
     }
 

@@ -69,8 +69,8 @@
     --radius: 3px;
 
     /* Motion */
-    --transition-fast:   0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-    --transition-normal: 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    --transition-fast:   0.2s var(--ease-smooth-out);
+    --transition-normal: 0.35s var(--ease-smooth-out);
 
     /* Shadows */
     --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.2), 0 4px 8px rgba(0, 0, 0, 0.15);
@@ -173,7 +173,6 @@ textarea:focus-visible {
     /* Mobile drawer floats over the overlay: shadow alone defines the edge.
        The >=640px block swaps it for a border once the sidebar sits in flow. */
     box-shadow: var(--shadow-lg);
-    transition: transform var(--transition-normal);
 }
 
 .sidebar--closed {
@@ -182,6 +181,7 @@ textarea:focus-visible {
 
 .sidebar--open {
     transform: translateX(0);
+    touch-action: pan-y;
 }
 
 /* Tablet and Desktop: sidebar is always visible, auto-sizes to content */
@@ -825,7 +825,7 @@ textarea:focus-visible {
 }
 
 .icon-button:active {
-    transform: scale(0.95);
+    transform: scale(0.97);
     background: var(--color-active-bg);
 }
 
@@ -837,7 +837,7 @@ textarea:focus-visible {
 .icon-button svg {
     width: 1.5rem;
     height: 1.5rem;
-    transition: transform var(--transition-normal);
+    transition: transform var(--duration-fast) var(--ease-smooth-out);
 }
 
 /* Rotate icon when sidebar is collapsed */
@@ -932,7 +932,7 @@ textarea:focus-visible {
 }
 
 .btn:active {
-    transform: scale(0.95);
+    transform: scale(0.97);
 }
 
 .btn--danger {
@@ -946,7 +946,7 @@ textarea:focus-visible {
 }
 
 .btn--danger:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
     opacity: 0.9;
 }
 
@@ -961,7 +961,7 @@ textarea:focus-visible {
 }
 
 .btn--warning:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
     opacity: 0.9;
 }
 
@@ -1624,18 +1624,17 @@ textarea:focus-visible {
 }
 
 .sidebar-overlay {
-    display: none;
     position: fixed;
     inset: 0;
     background: var(--color-scrim);
     z-index: 30;
     opacity: 0;
-    transition: opacity var(--transition-normal);
+    visibility: hidden;
 }
 
 .sidebar-overlay--visible {
-    display: block;
     opacity: 1;
+    visibility: visible;
 }
 
 @media (min-width: 640px) {
