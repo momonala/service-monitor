@@ -141,19 +141,6 @@ def test_sample_from_info():
     )
 
 
-@pytest.mark.parametrize(
-    ("first", "second", "expected"),
-    [
-        ((0, 100), (40, 200), 40.0),
-        ((10, 100), (10, 100), None),  # no progress
-    ],
-)
-def test_cpu_percent_from_delta(first, second, expected):
-    from src.services import cpu_percent_from_delta
-
-    assert cpu_percent_from_delta(first, second) == expected
-
-
 def test_average_ticks_computes_avg_and_max():
     ticks = [
         _sample(1.0, temp=40, cpu=10, mem=40, disk=30),
@@ -313,7 +300,7 @@ def test_latest_service_samples_payload_shape(metrics_store: MetricsStore, monke
         "projects_foo.service": {
             "cpu_percent": 5.0,
             "memory_used_pct": 12.0,
-            "memory_used_mb": round(12.0 / 100 * 8 * 1024),
+            "memory_used_mb": 983,
         }
     }
 

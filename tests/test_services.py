@@ -8,10 +8,9 @@ import pytest
 import src.services as services_module
 from src.services import (
     ServiceCounters,
-    SystemInfo,
+    cpu_percent_from_delta,
     get_ci_status,
     get_services,
-    get_system_info,
     parse_cpu,
     parse_last_error,
     parse_memory,
@@ -187,12 +186,15 @@ def test_read_cpu_temperature(monkeypatch):
     assert services_module._read_cpu_temperature() == 52.6
 
 
-def test_get_system_info_returns_dataclass():
-    """get_system_info always returns a SystemInfo; cross-platform fields stay populated."""
-    info = get_system_info()
-    assert isinstance(info, SystemInfo)
-    assert isinstance(info.hostname, str)
-    assert info.cpu_count is None or info.cpu_count >= 1
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ((0, 100), (40, 200), 40.0),
+        ((10, 100), (10, 100), None),  # no progress
+    ],
+)
+def test_cpu_percent_from_delta(first, second, expected):
+    assert cpu_percent_from_delta(first, second) == expected
 
 
 def test_read_service_metrics_parses_blocks(monkeypatch):

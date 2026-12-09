@@ -11,7 +11,6 @@ from src.r2_usage import (
     _fetch_bucket_storage_bytes,
     _fetch_operation_counts_this_month,
     _fetch_storage_bytes_by_bucket,
-    _list_bucket_names,
     fetch_r2_usage_summary,
     r2_breakdown_payload,
 )
@@ -30,17 +29,6 @@ def test_class_a_and_class_b_actions_do_not_overlap():
 
 
 @patch("src.r2_usage._api_get")
-def test_list_bucket_names(mock_api_get):
-    mock_api_get.return_value = {"buckets": [{"name": "a"}, {"name": "b"}]}
-    assert _list_bucket_names() == ["a", "b"]
-
-
-@patch("src.r2_usage._api_get", return_value=None)
-def test_list_bucket_names_returns_none_on_api_failure(mock_api_get):
-    assert _list_bucket_names() is None
-
-
-@patch("src.r2_usage._api_get")
 def test_fetch_bucket_storage_bytes_sums_standard_and_infrequent_access(mock_api_get):
     mock_api_get.return_value = {
         "payloadSize": "100",
@@ -51,30 +39,37 @@ def test_fetch_bucket_storage_bytes_sums_standard_and_infrequent_access(mock_api
     assert _fetch_bucket_storage_bytes("a") == 116
 
 
-@patch("src.r2_usage._fetch_bucket_storage_bytes")
-@patch("src.r2_usage._list_bucket_names", return_value=["a", "b"])
-def test_fetch_storage_bytes_by_bucket(mock_list_buckets, mock_fetch_bytes):
-    mock_fetch_bytes.side_effect = [100, 200]
-    assert _fetch_storage_bytes_by_bucket() == {"a": 100, "b": 200}
+def _fake_cloudflare_api(buckets: list[str] | None, usage: dict[str, int | None]):
+    def api_get(path: str) -> dict | None:
+        if path.endswith("/r2/buckets?per_page=1000"):
+            return None if buckets is None else {"buckets": [{"name": name} for name in buckets]}
+        size = usage[path.split("/r2/buckets/")[1].removesuffix("/usage")]
+        if size is None:
+            return None
+        return {
+            "payloadSize": str(size),
+            "metadataSize": "0",
+            "infrequentAccessPayloadSize": "0",
+            "infrequentAccessMetadataSize": "0",
+        }
+
+    return api_get
 
 
-@patch("src.r2_usage._fetch_bucket_storage_bytes")
-@patch("src.r2_usage._list_bucket_names", return_value=["a", "b"])
-def test_fetch_storage_bytes_by_bucket_none_if_any_bucket_unreachable(mock_list_buckets, mock_fetch_bytes):
-    """A partial sum would understate real usage against the free tier, so one unreachable bucket
-    fails the whole total rather than silently omitting it."""
-    mock_fetch_bytes.side_effect = [100, None]
-    assert _fetch_storage_bytes_by_bucket() is None
-
-
-@patch("src.r2_usage._list_bucket_names", return_value=None)
-def test_fetch_storage_bytes_by_bucket_none_if_bucket_list_unreachable(mock_list_buckets):
-    assert _fetch_storage_bytes_by_bucket() is None
-
-
-@patch("src.r2_usage._list_bucket_names", return_value=[])
-def test_fetch_storage_bytes_by_bucket_empty_when_no_buckets(mock_list_buckets):
-    assert _fetch_storage_bytes_by_bucket() == {}
+@pytest.mark.parametrize(
+    "buckets, usage, expected",
+    [
+        (["a", "b"], {"a": 100, "b": 200}, {"a": 100, "b": 200}),
+        # A partial sum would understate real usage against the free tier.
+        (["a", "b"], {"a": 100, "b": None}, None),
+        (None, {}, None),
+        ([], {}, {}),
+    ],
+    ids=["all_buckets", "one_bucket_unreachable", "bucket_list_unreachable", "no_buckets"],
+)
+def test_fetch_storage_bytes_by_bucket(monkeypatch, buckets, usage, expected):
+    monkeypatch.setattr(r2_usage_module, "_api_get", _fake_cloudflare_api(buckets, usage))
+    assert _fetch_storage_bytes_by_bucket() == expected
 
 
 @patch("src.r2_usage._fetch_operation_counts_this_month")

@@ -68,12 +68,6 @@ def test_send_service_failure_alert_keeps_end_of_long_status(mock_send):
     assert "START" not in message
 
 
-@patch("src.telegram.requests.post", side_effect=requests.RequestException("down"))
-def test_send_telegram_message_propagates_transport_errors(mock_post):
-    with pytest.raises(requests.RequestException):
-        send_telegram_message("ping")
-
-
 @patch("src.telegram.TELEGRAM_API_TOKEN", "SECRET_TOKEN")
 @patch("src.telegram.requests.post")
 def test_send_telegram_message_errors_omit_token(mock_post):

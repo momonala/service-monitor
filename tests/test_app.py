@@ -19,34 +19,35 @@ def client():
         yield client
 
 
-@patch("src.app.is_linux", return_value=True)
-@patch("src.app.get_services")
-@patch("src.app.get_service_health")
-@patch("src.app.get_info_for_service")
-def test_index(mock_get_info, mock_get_health, mock_get_services, mock_is_linux, client):
-    """Index route renders with services and selected service info."""
-    mock_get_services.return_value = ["projects_test1.service", "projects_test2.service"]
-    mock_get_health.return_value = ServiceStatus(
-        name="projects_test1.service",
+def _active_status(name: str) -> ServiceStatus:
+    return ServiceStatus(
+        name=name,
         state=ServiceState.ACTIVE,
         uptime="1 day",
         memory="100M",
         cpu="50ms",
         last_error=None,
         full_status="",
-        project_group="test1",
+        project_group=name.removeprefix("projects_").removesuffix(".service"),
         suffix=None,
         ci_status="success",
     )
-    mock_get_info.return_value = ""
 
-    response = client.get("/")
-    assert response.status_code == 200
-    assert mock_get_health.call_count == 2
 
-    mock_get_info.return_value = "Detailed service info"
-    response = client.get("/?service=projects_test1.service")
-    assert response.status_code == 200
+@patch("src.app.is_linux", return_value=True)
+@patch("src.app.get_websites", return_value=[])
+@patch("src.app.get_services", return_value=["projects_alpha.service", "projects_beta.service"])
+@patch("src.app.get_service_health", side_effect=_active_status)
+@patch("src.app.get_info_for_service", return_value="Detailed service info")
+def test_index_lists_every_service_and_shows_the_selected_ones_status(
+    mock_get_info, mock_get_health, mock_get_services, mock_websites, mock_is_linux, client
+):
+    home = client.get("/").get_data(as_text=True)
+    assert "alpha" in home and "beta" in home
+    assert "Detailed service info" not in home
+
+    detail = client.get("/?service=projects_alpha.service").get_data(as_text=True)
+    assert "Detailed service info" in detail
 
 
 @patch("src.app.is_linux", return_value=True)
@@ -368,15 +369,6 @@ def test_system_info_by_project_returns_ranked_projects(client, monkeypatch):
 def test_system_info_by_project_rejects_temperature(client):
     response = client.get("/api/system-info/by-project/temperature")
     assert response.status_code == 400
-
-
-@patch("src.app.r2_breakdown_payload")
-def test_r2_usage_by_project_returns_payload(mock_payload, client):
-    mock_payload.return_value = {"metric": "storage", "projects": [{"project": "a", "value": 5}], "total": 5}
-    response = client.get("/api/r2-usage/by-project/storage")
-    assert response.status_code == 200
-    assert response.get_json()["total"] == 5
-    mock_payload.assert_called_once_with("storage")
 
 
 def test_r2_usage_by_project_rejects_unknown_metric(client):

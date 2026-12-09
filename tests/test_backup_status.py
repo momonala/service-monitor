@@ -12,7 +12,6 @@ from src.backup_status import (
     _fetch_remote_hashes,
     _local_fingerprint,
     _read_manifest,
-    _stat_token,
     _status_for_db,
     backup_statuses_for_groups,
 )
@@ -44,15 +43,16 @@ def test_read_manifest_missing_file_returns_empty(tmp_path, monkeypatch):
     assert _read_manifest() == {}
 
 
-def test_local_fingerprint_includes_wal_file(tmp_path):
+def test_local_fingerprint_changes_when_only_the_wal_file_changes(tmp_path):
     db_path = tmp_path / "test.db"
     db_path.write_bytes(b"hello")
-    wal_path = tmp_path / "test.db-wal"
-    wal_path.write_bytes(b"wal-bytes")
+    db_only = _local_fingerprint(db_path)
 
-    fingerprint = _local_fingerprint(db_path)
+    (tmp_path / "test.db-wal").write_bytes(b"wal-bytes")
+    with_wal = _local_fingerprint(db_path)
+    (tmp_path / "test.db-wal").write_bytes(b"more wal bytes")
 
-    assert fingerprint == f"{_stat_token(db_path.stat())}+{_stat_token(wal_path.stat())}"
+    assert len({db_only, with_wal, _local_fingerprint(db_path)}) == 3
 
 
 def test_local_fingerprint_missing_source_returns_none(tmp_path):
