@@ -76,11 +76,6 @@ def _collect_statuses(
         return list(pool.map(read_status, services))
 
 
-def _collect_detailed_statuses(services: list[str]) -> list[ServiceStatus]:
-    """Full status per service, including CI state, for the sidebar and backup views."""
-    return _collect_statuses(services, lambda svc: get_service_status(svc, include_ci=True, status_lines=0))
-
-
 def _is_known_service(service: str) -> bool:
     known = get_services() if is_linux() else [status.name for status in canned_service_statuses]
     return service in known
@@ -101,7 +96,7 @@ def restart_service():
         return "service parameter required", 400
 
     if is_linux():
-        known = get_services(use_cache=True)
+        known = get_services()
         if service not in known:
             logger.warning("Restart requested for unknown service: %s", service)
             return "Unknown service", 400
@@ -225,7 +220,7 @@ def send_alert():
 @app.route("/api/alert-settings")
 def get_alert_settings():
     """Return alert frequency settings for all known services."""
-    services = get_services(use_cache=True) if is_linux() else []
+    services = get_services() if is_linux() else []
     settings = get_all_alert_settings()
     return jsonify({svc: settings.get(svc, DEFAULT_ALERT_FREQUENCY) for svc in services})
 
@@ -254,7 +249,7 @@ def sidebar_details():
         return jsonify({"services": []})
 
     services = get_services()
-    detailed_statuses = _collect_detailed_statuses(services)
+    detailed_statuses = _collect_statuses(services, get_service_status)
     latest_metrics = latest_service_samples_payload(services)
     payload = [
         {
@@ -262,14 +257,10 @@ def sidebar_details():
             "is_active": status.is_active,
             "is_failed": status.is_failed,
             "uptime": status.uptime,
-            "last_error": status.last_error,
             "ci_status": status.ci_status,
             "project_group": status.project_group,
             # Stored samples are only refreshed while a unit is running, so a stopped
             # oneshot/backup service would otherwise keep showing its last-run reading forever.
-            "cpu_percent": (
-                latest_metrics.get(status.name, {}).get("cpu_percent") if status.is_active else None
-            ),
             "memory_used_pct": (
                 latest_metrics.get(status.name, {}).get("memory_used_pct") if status.is_active else None
             ),
@@ -458,9 +449,7 @@ def index():
         service_statuses = canned_service_statuses
         websites = canned_websites
 
-    # lines=0: show only the systemctl status header (Active, Memory, CPU).
-    # Log lines are streamed live via the /logs/stream SSE endpoint.
-    selected_service_info = get_info_for_service(service, lines=0) if (service and is_linux()) else ""
+    selected_service_info = get_info_for_service(service) if (service and is_linux()) else ""
 
     return render_template(
         "index.html",

@@ -45,7 +45,6 @@ class BackupStatus:
     status: str  # "green" | "red"
     stale_seconds: float  # age of the db's last known-good backup
     stale: bool  # source file has changed locally since that backup was taken
-    db_count: int
 
 
 def _read_manifest() -> dict[str, ManifestEntry]:
@@ -171,9 +170,7 @@ def backup_statuses_for_groups(project_groups: list[str]) -> dict[str, BackupSta
             is_same_and_staler = status == worst_status and age_seconds > worst_age
             if is_worse or is_same_and_staler:
                 worst_status, worst_age = status, age_seconds
-        result[group] = BackupStatus(
-            status=worst_status, stale_seconds=worst_age, stale=any_stale, db_count=len(keys)
-        )
+        result[group] = BackupStatus(status=worst_status, stale_seconds=worst_age, stale=any_stale)
 
     _cache = (now_monotonic, result)
     return result

@@ -262,8 +262,11 @@ ACTIVE_WITH_FAILED_ELSEWHERE = {
 @pytest.mark.parametrize("where", ACTIVE_WITH_FAILED_ELSEWHERE)
 def test_failed_text_outside_the_active_line_is_ignored_and_rearms(where):
     status_text = ACTIVE_WITH_FAILED_ELSEWHERE[where]
-    with patch("src.services.get_info_for_service", return_value=status_text):
-        status = get_service_status(SERVICE, include_ci=False)
+    with (
+        patch("src.services.get_info_for_service", return_value=status_text),
+        patch("src.services.get_ci_status", return_value=None),
+    ):
+        status = get_service_status(SERVICE)
     assert status.state is ServiceState.ACTIVE
     assert status.uptime == "2h"
     sched._alerted_services[SERVICE] = NOW - timedelta(minutes=5)
@@ -276,7 +279,7 @@ def test_failed_text_outside_the_active_line_shows_as_active_in_sidebar_details(
     with (
         patch("src.app.is_linux", return_value=True),
         patch("src.app.get_services", return_value=[SERVICE]),
-        patch("src.app.latest_service_samples_payload", return_value={SERVICE: {"cpu_percent": 4.2}}),
+        patch("src.app.latest_service_samples_payload", return_value={SERVICE: {"memory_used_pct": 4.2}}),
         patch("src.services.get_info_for_service", return_value=ACTIVE_WITH_FAILED_ELSEWHERE["status_line"]),
         patch("src.services.get_ci_status", return_value=None),
         app.test_client() as client,
@@ -288,11 +291,9 @@ def test_failed_text_outside_the_active_line_shows_as_active_in_sidebar_details(
             "is_active": True,
             "is_failed": False,
             "uptime": "2h",
-            "last_error": None,
             "ci_status": None,
             "project_group": "foo",
-            "cpu_percent": 4.2,
-            "memory_used_pct": None,
+            "memory_used_pct": 4.2,
             "memory_used_mb": None,
         }
     ]

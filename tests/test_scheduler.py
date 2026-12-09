@@ -106,7 +106,6 @@ def test_load_settings_ignores_corrupt_json(settings_file):
     settings_file.write_text("{not json")
     sched._load_settings()
     assert sched.get_all_alert_settings() == {}
-    assert sched.get_alert_frequency("projects_a.service") == "hourly"
 
 
 def test_saved_settings_load_back(settings_file):

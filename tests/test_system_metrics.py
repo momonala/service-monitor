@@ -1,13 +1,12 @@
 """Tests for system metrics persistence and history API helpers."""
 
-import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from src.metrics_store import MetricsStore, make_tick
-from src.services import ServiceCounters, SystemInfo
+from src.services import ServiceCounters
 from src.system_metrics import (
     CounterDeltaTracker,
     MetricsAggregator,
@@ -17,7 +16,6 @@ from src.system_metrics import (
     ServiceWriteTracker,
     SystemSample,
     attach_log_entries,
-    average_ticks,
     backfill_journal_entries,
     get_history,
     get_latest_service_samples,
@@ -25,7 +23,6 @@ from src.system_metrics import (
     host_writes_payload,
     latest_service_samples_payload,
     project_breakdown_payload,
-    sample_from_info,
     sample_services,
     service_cpu_percent,
     service_writes_payload,
@@ -111,63 +108,17 @@ def test_downsample_uses_max_of_maxes_not_max_of_avgs(metrics_store: MetricsStor
     assert out[1].cpu_percent_max == 50.0
 
 
-def test_sample_from_info():
-    info = SystemInfo(
-        hostname="pi",
-        local_ip="192.168.1.42",
-        uptime="1d",
-        boot_time="2026-08-24T11:52:00",
-        temperature_c=55.5,
-        cpu_percent=12.0,
-        cpu_count=4,
-        memory_used_pct=44.0,
-        memory_used_mb=1000,
-        memory_total_mb=2000,
-        disk_used_pct=33.0,
-        disk_used_gb=10.0,
-        disk_total_gb=30.0,
-    )
-    sample = sample_from_info(info, ts=123.0)
-    assert sample == SystemSample(
-        ts=123.0,
-        temperature_c=55.5,
-        cpu_percent=12.0,
-        memory_used_pct=44.0,
-        disk_used_pct=33.0,
-        temperature_c_max=55.5,
-        cpu_percent_max=12.0,
-        memory_used_pct_max=44.0,
-        disk_used_pct_max=33.0,
-    )
+def test_metrics_aggregator_emits_avg_and_max_per_window_skipping_missing_readings():
+    def tick(ts: float, temp: float, cpu: float | None) -> SystemSample:
+        return _sample(ts, temp=temp, cpu=cpu, temp_max=temp, cpu_max=cpu)
 
-
-def test_average_ticks_computes_avg_and_max():
-    ticks = [
-        _sample(1.0, temp=40, cpu=10, mem=40, disk=30),
-        _sample(2.0, temp=50, cpu=20, mem=50, disk=30),
-        _sample(3.0, temp=60, cpu=None, mem=60, disk=30),
-    ]
-    aggregated = average_ticks(ticks)
-    assert aggregated.ts == 3.0
-    assert aggregated.temperature_c == 50.0
-    assert aggregated.cpu_percent == 15.0
-    assert aggregated.memory_used_pct == 50.0
-    assert aggregated.disk_used_pct == 30.0
-    assert aggregated.temperature_c_max == 60.0
-    assert aggregated.cpu_percent_max == 20.0
-    assert aggregated.memory_used_pct_max == 60.0
-    assert aggregated.disk_used_pct_max == 30.0
-
-
-def test_metrics_aggregator_emits_avg_and_max():
-    now = time.time()
     aggregator = MetricsAggregator(ticks_per_sample=3)
-    assert aggregator.add_tick(_sample(now - 2, temp=40)) is None
-    assert aggregator.add_tick(_sample(now - 1, temp=50)) is None
-    stored = aggregator.add_tick(_sample(now, temp=60))
-    assert stored is not None
-    assert stored.temperature_c == 50.0
-    assert stored.temperature_c_max == 60.0
+    assert aggregator.add_tick(tick(1.0, 40, 10)) is None
+    assert aggregator.add_tick(tick(2.0, 50, 20)) is None
+    stored = aggregator.add_tick(tick(3.0, 60, None))
+    assert (stored.ts, stored.temperature_c, stored.temperature_c_max) == (3.0, 50.0, 60.0)
+    assert (stored.cpu_percent, stored.cpu_percent_max) == (15.0, 20.0)
+    assert aggregator.add_tick(tick(4.0, 70, 30)) is None
 
 
 def test_temperature_window_stats_uses_stored_max_and_ignores_nulls(metrics_store: MetricsStore, monkeypatch):
@@ -298,7 +249,6 @@ def test_latest_service_samples_payload_shape(metrics_store: MetricsStore, monke
     )
     assert payload == {
         "projects_foo.service": {
-            "cpu_percent": 5.0,
             "memory_used_pct": 12.0,
             "memory_used_mb": 983,
         }
@@ -316,16 +266,6 @@ def test_get_service_history_applies_window_rollup(metrics_store: MetricsStore):
     assert samples[0].cpu_percent == 15.0
     assert samples[0].memory_used_pct == 10.5
     assert samples[1].cpu_percent == 35.0
-
-
-def test_prune_removes_service_samples(metrics_store: MetricsStore):
-    now = 1_700_000_000.0
-    _record_services(metrics_store, now - 8 * 24 * 3600, {"projects_foo.service": (100.0, 5.0)})
-    _record_services(metrics_store, now - 60, {"projects_foo.service": (110.0, 6.0)})
-    metrics_store.prune(now=now)
-    remaining = get_service_history("projects_foo.service", window="7d", now=now, store=metrics_store)
-    assert len(remaining) == 1
-    assert remaining[0].ts == now - 60
 
 
 def test_sample_services_reads_memory_and_cpu(monkeypatch):

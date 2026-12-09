@@ -87,20 +87,6 @@ def test_first_flush_prunes_rows_past_retention(db_path: Path):
     store.close()
 
 
-def test_opening_drops_legacy_tables(db_path: Path):
-    with closing(sqlite3.connect(db_path)) as conn, conn:
-        conn.execute("CREATE TABLE system_samples (ts REAL PRIMARY KEY)")
-        conn.execute("CREATE TABLE service_samples (ts REAL, service TEXT)")
-
-    store = MetricsStore(db_path, clock=lambda: NOW)
-    store.flush()
-    store.close()
-
-    with closing(sqlite3.connect(db_path)) as conn, conn:
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert tables == {"samples"}
-
-
 def test_service_names_with_quotes_are_rejected(db_path: Path):
     store = MetricsStore(db_path, clock=lambda: NOW)
     with pytest.raises(ValueError, match="Invalid service name"):
@@ -121,43 +107,4 @@ def test_written_totals_combine_stored_and_buffered_ticks(db_path: Path):
     assert store.host_written_kb(NOW - 120, NOW) == (150.0, NOW - 90)
     assert store.service_written_kb("a.service", NOW - 120, NOW) == (75.0, NOW - 90)
     assert store.written_kb_by_service(NOW - 120, NOW) == {"a.service": 75.0}
-    store.close()
-
-
-def test_opening_an_older_samples_table_adds_the_written_column(db_path: Path):
-    with closing(sqlite3.connect(db_path)) as conn, conn:
-        conn.execute(
-            "CREATE TABLE samples (ts INTEGER PRIMARY KEY, temperature_c REAL, cpu_percent REAL, "
-            "memory_used_pct REAL, disk_used_pct REAL, temperature_c_max REAL, cpu_percent_max REAL, "
-            "memory_used_pct_max REAL, disk_used_pct_max REAL, services TEXT NOT NULL)"
-        )
-        conn.execute(
-            "INSERT INTO samples VALUES (?, 50, 10, 40, 30, 51, 11, 41, 31, ?)",
-            (int(NOW - 30), '{"a.service":[1.0,2.0]}'),
-        )
-
-    store = MetricsStore(db_path, clock=lambda: NOW)
-    latest = store.latest_tick()
-
-    assert latest.system.disk_written_kb is None
-    assert latest.services == {"a.service": (1.0, 2.0, None, None)}
-    store.close()
-
-
-def test_opening_a_table_without_journal_entries_drops_the_old_per_tick_log_shares(db_path: Path):
-    store = MetricsStore(db_path, flush_interval=0, clock=lambda: NOW)
-    store.append(_tick(NOW - 30))
-    store.close()
-    with closing(sqlite3.connect(db_path)) as conn, conn:
-        conn.execute("ALTER TABLE samples DROP COLUMN journal_entries")
-        conn.execute(
-            "UPDATE samples SET services = ?", ('{"a.service":[1.0,2.0,3.0,512.0],"b.service":[1.0,2.0]}',)
-        )
-
-    store = MetricsStore(db_path, clock=lambda: NOW)
-
-    assert store.latest_tick().services == {
-        "a.service": (1.0, 2.0, 3.0, None),
-        "b.service": (1.0, 2.0, None, None),
-    }
     store.close()

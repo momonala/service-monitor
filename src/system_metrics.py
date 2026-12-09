@@ -23,7 +23,6 @@ from src.services import (
     JOURNALD_CGROUP,
     SYSTEM_SLICE_CGROUP,
     USER_SLICE_CGROUP,
-    SystemInfo,
     _read_cpu_temperature,
     _read_memory,
     _read_proc_stat_busy_total,
@@ -117,21 +116,6 @@ def rollup_seconds(window: str) -> int:
     return WINDOW_ROLLUP_SECONDS[window]
 
 
-def sample_from_info(info: SystemInfo, ts: float | None = None) -> SystemSample:
-    """Build a SystemSample from a live SystemInfo snapshot."""
-    return SystemSample(
-        ts=time.time() if ts is None else ts,
-        temperature_c=info.temperature_c,
-        cpu_percent=info.cpu_percent,
-        memory_used_pct=info.memory_used_pct,
-        disk_used_pct=info.disk_used_pct,
-        temperature_c_max=info.temperature_c,
-        cpu_percent_max=info.cpu_percent,
-        memory_used_pct_max=info.memory_used_pct,
-        disk_used_pct_max=info.disk_used_pct,
-    )
-
-
 def _avg(values: list[float | None]) -> float | None:
     present = [v for v in values if v is not None]
     if not present:
@@ -146,24 +130,7 @@ def _max(values: list[float | None]) -> float | None:
     return round(max(present), 2)
 
 
-def average_ticks(ticks: list[SystemSample], ts: float | None = None) -> SystemSample:
-    """Collapse 1Hz ticks into one sample with avg and max per metric."""
-    if not ticks:
-        raise ValueError("ticks must be non-empty")
-    return SystemSample(
-        ts=ticks[-1].ts if ts is None else ts,
-        temperature_c=_avg([tick.temperature_c for tick in ticks]),
-        cpu_percent=_avg([tick.cpu_percent for tick in ticks]),
-        memory_used_pct=_avg([tick.memory_used_pct for tick in ticks]),
-        disk_used_pct=_avg([tick.disk_used_pct for tick in ticks]),
-        temperature_c_max=_max([tick.temperature_c for tick in ticks]),
-        cpu_percent_max=_max([tick.cpu_percent for tick in ticks]),
-        memory_used_pct_max=_max([tick.memory_used_pct for tick in ticks]),
-        disk_used_pct_max=_max([tick.disk_used_pct for tick in ticks]),
-    )
-
-
-def read_metrics_tick(cpu_tracker: CpuDeltaTracker, ts: float | None = None) -> SystemSample:
+def read_metrics_tick(cpu_tracker: CpuDeltaTracker) -> SystemSample:
     """Cheap 1Hz host vitals snapshot (no sleep)."""
     memory = _read_memory()
     disk_used_pct = None
@@ -176,7 +143,7 @@ def read_metrics_tick(cpu_tracker: CpuDeltaTracker, ts: float | None = None) -> 
     cpu_percent = cpu_tracker.read_percent()
     memory_used_pct = memory[2] if memory else None
     return SystemSample(
-        ts=time.time() if ts is None else ts,
+        ts=time.time(),
         temperature_c=temperature_c,
         cpu_percent=cpu_percent,
         memory_used_pct=memory_used_pct,
@@ -257,10 +224,6 @@ class CounterDeltaTracker:
         if previous is None or value < previous:
             return None
         return value - previous
-
-    def forget(self, live_keys: set[str]) -> None:
-        for key in [k for k in self._prev if k not in live_keys]:
-            del self._prev[key]
 
 
 class ServiceWriteTracker:
@@ -420,23 +383,18 @@ class MetricsAggregator:
         self._ticks.append(tick)
         if len(self._ticks) < self.ticks_per_sample:
             return None
-        aggregated = average_ticks(self._ticks)
+        aggregated = _aggregate_bucket(self._ticks, self._ticks[-1].ts)
         self._ticks.clear()
         return aggregated
 
 
-def metrics_sampler_loop(
-    store: MetricsStore,
-    poll_interval_seconds: float = POLL_INTERVAL_SECONDS,
-    ticks_per_sample: int = TICKS_PER_SAMPLE,
-    stop_event: threading.Event | None = None,
-) -> None:
+def metrics_sampler_loop(store: MetricsStore) -> None:
     """Poll host vitals at 1Hz and store a 30s avg+max sample. No-op off Linux."""
     if not is_linux():
         logger.info("System metrics sampler idle (not Linux)")
         return
 
-    aggregator = MetricsAggregator(ticks_per_sample=ticks_per_sample)
+    aggregator = MetricsAggregator()
     cpu_tracker = CpuDeltaTracker()
     service_cpu_tracker = ServiceCpuTracker()
     service_write_tracker = ServiceWriteTracker()
@@ -453,10 +411,10 @@ def metrics_sampler_loop(
     total_memory_bytes = read_total_memory_bytes()
     logger.info(
         "System metrics sampler started (%ss poll, %ss store)",
-        poll_interval_seconds,
-        poll_interval_seconds * ticks_per_sample,
+        POLL_INTERVAL_SECONDS,
+        SAMPLE_INTERVAL_SECONDS,
     )
-    while stop_event is None or not stop_event.is_set():
+    while True:
         try:
             sample = aggregator.add_tick(read_metrics_tick(cpu_tracker))
             if sample is not None:
@@ -492,13 +450,10 @@ def metrics_sampler_loop(
                 store.append(make_tick(sample, services))
         except Exception:
             logger.exception("Failed to sample system metrics tick")
-        if stop_event is None:
-            time.sleep(poll_interval_seconds)
-        elif stop_event.wait(poll_interval_seconds):
-            break
+        time.sleep(POLL_INTERVAL_SECONDS)
 
 
-def start_metrics_sampler(store: MetricsStore | None = None) -> None:
+def start_metrics_sampler() -> None:
     """Start the 1Hz metrics sampler thread once."""
     global _sampler_started
     with _sampler_lock:
@@ -506,7 +461,7 @@ def start_metrics_sampler(store: MetricsStore | None = None) -> None:
             return
         thread = threading.Thread(
             target=metrics_sampler_loop,
-            kwargs={"store": store or default_store()},
+            kwargs={"store": default_store()},
             name="system-metrics-sampler",
             daemon=True,
         )
@@ -640,7 +595,6 @@ def history_payload(
     store: MetricsStore | None = None,
 ) -> dict:
     """JSON-ready history payload for the API."""
-    window_seconds(window)  # validate before I/O
     samples = get_history(window=window, store=store) if is_linux() else canned_history(window=window)
     return {
         "window": window,
@@ -701,12 +655,11 @@ def _memory_mb(memory_used_pct: float | None, total_mb: float) -> int | None:
 
 
 def latest_service_samples_payload(services: list[str], store: MetricsStore | None = None) -> dict[str, dict]:
-    """JSON-ready mapping of service name -> latest CPU/memory reading, for the sidebar rows."""
+    """JSON-ready mapping of service name -> latest memory reading, for the sidebar rows."""
     samples = get_latest_service_samples(services, store=store)
     total_mb = _total_memory_mb()
     return {
         service: {
-            "cpu_percent": sample.cpu_percent,
             "memory_used_pct": sample.memory_used_pct,
             "memory_used_mb": _memory_mb(sample.memory_used_pct, total_mb),
         }
@@ -745,7 +698,6 @@ def service_history_payload(
     store: MetricsStore | None = None,
 ) -> dict:
     """JSON-ready per-service history payload for the API."""
-    window_seconds(window)  # validate before I/O
     samples = (
         get_service_history(service, window=window, store=store)
         if is_linux()
@@ -815,12 +767,12 @@ def _latest_service_samples_for_breakdown(store: MetricsStore | None) -> list[Se
     return [canned_service_history(service, window="1h")[-1] for service in services]
 
 
-def _cpu_percent_by_project(now: float, store: MetricsStore | None) -> dict[str, float]:
+def _cpu_percent_by_project(store: MetricsStore | None) -> dict[str, float]:
     samples = _latest_service_samples_for_breakdown(store)
     return _sum_by_project({sample.service: sample.cpu_percent for sample in samples})
 
 
-def _memory_mb_by_project(now: float, store: MetricsStore | None) -> dict[str, float]:
+def _memory_mb_by_project(store: MetricsStore | None) -> dict[str, float]:
     samples = _latest_service_samples_for_breakdown(store)
     memory_pct = _sum_by_project({sample.service: sample.memory_used_pct for sample in samples})
     total_mb = _total_memory_mb()
@@ -949,11 +901,11 @@ def project_sizes_kb() -> dict[str, float]:
         return _project_sizes_cache[1]
 
 
-def _disk_mb_by_project(now: float, store: MetricsStore | None) -> dict[str, float]:
+def _disk_mb_by_project(_store: MetricsStore | None) -> dict[str, float]:
     return {project: kb / 1024 for project, kb in project_sizes_kb().items()}
 
 
-BREAKDOWNS: dict[str, Callable[[float, MetricsStore | None], dict[str, float]]] = {
+BREAKDOWNS: dict[str, Callable[[MetricsStore | None], dict[str, float]]] = {
     "cpu": _cpu_percent_by_project,
     "memory": _memory_mb_by_project,
     "disk": _disk_mb_by_project,
@@ -975,7 +927,7 @@ def project_breakdown_payload(
     """
     if metric == "writes":
         return writes_breakdown_payload(now, store)
-    by_project = BREAKDOWNS[metric](time.time() if now is None else now, store)
+    by_project = BREAKDOWNS[metric](store)
     ranked = sorted(by_project.items(), key=lambda item: (-item[1], item[0]))
     return {
         "metric": metric,
@@ -989,8 +941,7 @@ def latest_service_sample_payload(service: str, store: MetricsStore | None = Non
     if is_linux():
         sample = get_latest_service_samples([service], store=store).get(service)
     else:
-        history = canned_service_history(service, window="1h")
-        sample = history[-1] if history else None
+        sample = canned_service_history(service, window="1h")[-1]
     total_mb = _total_memory_mb()
     memory_used_pct = sample.memory_used_pct if sample else None
     return {
@@ -1018,9 +969,7 @@ def temperature_window_stats(
         else canned_history(window=window, now=end)
     )
     avg = _avg([s.temperature_c for s in samples])
-    peak = _max(
-        [s.temperature_c_max if s.temperature_c_max is not None else s.temperature_c for s in samples]
-    )
+    peak = _max([s.temperature_c_max for s in samples])
     return (
         None if avg is None else round(avg, 1),
         None if peak is None else round(peak, 1),

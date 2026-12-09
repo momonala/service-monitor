@@ -117,7 +117,7 @@ def test_backup_status_only_on_primary_service(
     from src.backup_status import BackupStatus
 
     mock_backup_statuses.return_value = {
-        "energy-monitor": BackupStatus(status="green", stale_seconds=60.0, stale=False, db_count=1)
+        "energy-monitor": BackupStatus(status="green", stale_seconds=60.0, stale=False)
     }
 
     response = client.get("/api/services/backup-status")
@@ -152,12 +152,11 @@ def test_sidebar_details_inactive_service_hides_stale_metrics(
         ci_status=None,
     )
     mock_latest_metrics.return_value = {
-        "projects_backup.service": {"cpu_percent": 4.2, "memory_used_pct": 8.5, "memory_used_mb": 120}
+        "projects_backup.service": {"memory_used_pct": 8.5, "memory_used_mb": 120}
     }
 
     response = client.get("/api/services/sidebar-details")
     payload = response.get_json()
-    assert payload["services"][0]["cpu_percent"] is None
     assert payload["services"][0]["memory_used_pct"] is None
     assert payload["services"][0]["memory_used_mb"] is None
 

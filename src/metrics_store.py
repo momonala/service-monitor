@@ -21,7 +21,6 @@ FLUSH_INTERVAL_SECONDS = 5 * 60
 PRUNE_INTERVAL_SECONDS = 24 * 3600
 RETENTION_SECONDS = 7 * 24 * 3600
 
-_LEGACY_TABLES = ("system_samples", "service_samples")
 _HOST_COLUMNS = (
     "temperature_c",
     "cpu_percent",
@@ -124,14 +123,12 @@ class MetricsStore:
         db_path: Path,
         flush_interval: float = FLUSH_INTERVAL_SECONDS,
         retention_seconds: int = RETENTION_SECONDS,
-        prune_interval: float = PRUNE_INTERVAL_SECONDS,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.db_path = db_path
         self._clock = clock
         self._flush_interval = flush_interval
         self._retention_seconds = retention_seconds
-        self._prune_interval = prune_interval
         self._lock = threading.Lock()
         self._buffer: list[Tick] = []
         self._last_flush = time.monotonic()
@@ -149,11 +146,6 @@ class MetricsStore:
         """Write all buffered ticks now, and prune if a prune is due."""
         with self._lock:
             self._flush_locked()
-
-    def prune(self, now: float | None = None) -> int:
-        """Delete rows older than the retention window. Returns rows deleted."""
-        with self._lock:
-            return self._prune_locked(self._clock() if now is None else now)
 
     def system_samples(self, start: float, end: float) -> list[SystemSample]:
         """Host samples with ``start <= ts <= end``, oldest first."""
@@ -204,7 +196,7 @@ class MetricsStore:
             )
         if row is None:
             return None
-        services = {unit: _service_reading(values) for unit, values in json.loads(row[-1]).items()}
+        services = {unit: ServiceReading(*values) for unit, values in json.loads(row[-1]).items()}
         return Tick(system=SystemSample(*row[:-1]), services=services)
 
     def host_written_kb(self, start: float, end: float) -> tuple[float, float | None]:
@@ -287,7 +279,27 @@ class MetricsStore:
 
     def written_kb_by_service(self, start: float, end: float) -> dict[str, float]:
         """Total KB each service wrote in the window."""
-        return self._sum_by_service("written_kb", start, end)
+        path = f"$[{ServiceReading._fields.index('written_kb')}]"
+        with self._lock:
+            rows = (
+                self._connection()
+                .execute(
+                    "SELECT entry.key, SUM(json_extract(entry.value, ?)) "
+                    "FROM samples, json_each(samples.services) AS entry "
+                    "WHERE ts >= ? AND ts <= ? AND json_extract(entry.value, ?) IS NOT NULL "
+                    "GROUP BY entry.key",
+                    (path, start, end, path),
+                )
+                .fetchall()
+            )
+            totals = dict(rows)
+            for tick in self._buffer:
+                if not start <= tick.ts <= end:
+                    continue
+                for service, reading in tick.services.items():
+                    if reading.written_kb is not None:
+                        totals[service] = totals.get(service, 0.0) + reading.written_kb
+        return totals
 
     def journal_attribution(self, start: float, end: float) -> JournalAttribution:
         """Journald KB, journal entries and per-unit entries, summed over ticks that read both host values."""
@@ -361,30 +373,6 @@ class MetricsStore:
             with conn:
                 conn.executemany("UPDATE samples SET journal_entries = ?, services = ? WHERE ts = ?", rows)
 
-    def _sum_by_service(self, field: str, start: float, end: float) -> dict[str, float]:
-        path = f"$[{ServiceReading._fields.index(field)}]"
-        with self._lock:
-            rows = (
-                self._connection()
-                .execute(
-                    "SELECT entry.key, SUM(json_extract(entry.value, ?)) "
-                    "FROM samples, json_each(samples.services) AS entry "
-                    "WHERE ts >= ? AND ts <= ? AND json_extract(entry.value, ?) IS NOT NULL "
-                    "GROUP BY entry.key",
-                    (path, start, end, path),
-                )
-                .fetchall()
-            )
-            totals = dict(rows)
-            for tick in self._buffer:
-                if not start <= tick.ts <= end:
-                    continue
-                for service, reading in tick.services.items():
-                    value = getattr(reading, field)
-                    if value is not None:
-                        totals[service] = totals.get(service, 0.0) + value
-        return totals
-
     def close(self) -> None:
         with self._lock:
             self._flush_locked()
@@ -403,7 +391,7 @@ class MetricsStore:
                     [_row(tick) for tick in self._buffer],
                 )
             self._buffer.clear()
-        if self._last_prune is None or time.monotonic() - self._last_prune >= self._prune_interval:
+        if self._last_prune is None or time.monotonic() - self._last_prune >= PRUNE_INTERVAL_SECONDS:
             deleted = self._prune_locked(self._clock())
             if deleted:
                 logger.info("Pruned %s metric samples", deleted)
@@ -436,57 +424,13 @@ def _open(db_path: Path) -> sqlite3.Connection:
                 services TEXT NOT NULL
             )
             """)
-    had_journal_entries = "journal_entries" in _columns(conn)
-    _add_missing_host_columns(conn)
-    if not had_journal_entries:
-        _drop_legacy_log_shares(conn)
-    _drop_legacy_tables(conn)
     return conn
-
-
-def _columns(conn: sqlite3.Connection) -> set[str]:
-    return {row[1] for row in conn.execute("PRAGMA table_info(samples)")}
-
-
-def _add_missing_host_columns(conn: sqlite3.Connection) -> None:
-    existing = _columns(conn)
-    with conn:
-        for column in _HOST_COLUMNS:
-            if column not in existing:
-                conn.execute(f"ALTER TABLE samples ADD COLUMN {column} REAL")
-
-
-def _drop_legacy_log_shares(conn: sqlite3.Connection) -> None:
-    """Strip the per-tick journald KB shares that older rows kept where log entry counts now go."""
-    with conn:
-        conn.execute(
-            "UPDATE samples SET services = (SELECT json_group_object(key, json_remove(value, '$[3]')) "
-            "FROM json_each(samples.services))"
-        )
-
-
-def _drop_legacy_tables(conn: sqlite3.Connection) -> None:
-    existing = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    legacy = [table for table in _LEGACY_TABLES if table in existing]
-    if not legacy:
-        return
-    with conn:
-        for table in legacy:
-            conn.execute(f"DROP TABLE {table}")
-    conn.execute("VACUUM")
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    logger.info("Dropped legacy metric tables %s", ", ".join(legacy))
 
 
 def _row(tick: Tick) -> tuple:
     system = tick.system
     host = tuple(getattr(system, column) for column in _HOST_COLUMNS)
     return (tick.ts, *host, json.dumps(tick.services, separators=(",", ":")))
-
-
-def _service_reading(values: list) -> ServiceReading:
-    """Older rows hold only [memory, cpu] or [memory, cpu, written]."""
-    return ServiceReading(*values)
 
 
 def _combine_totals(

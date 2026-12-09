@@ -52,11 +52,6 @@ def _save_settings() -> None:
 _load_settings()
 
 
-def get_alert_frequency(service_name: str, default: str = DEFAULT_ALERT_FREQUENCY) -> str:
-    with _alert_lock:
-        return _alert_settings.get(service_name, default)
-
-
 def set_alert_frequency(service_name: str, frequency: str) -> None:
     """Set the alert frequency for a service. Raises ValueError for unknown frequencies."""
     if frequency not in VALID_FREQUENCIES:

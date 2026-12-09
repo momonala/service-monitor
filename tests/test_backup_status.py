@@ -141,7 +141,6 @@ def test_backup_statuses_for_groups_reports_worst_db_per_group(mock_read_manifes
     result = backup_statuses_for_groups(["repo-a", "repo-with-no-dbs"])
 
     assert result["repo-a"].status == "red"
-    assert result["repo-a"].db_count == 2
     assert "repo-with-no-dbs" not in result
 
 

@@ -103,19 +103,18 @@ def parse_service_name(service_name: str) -> tuple[str, str | None]:
     return (project_group, suffix)
 
 
-def get_ci_status(repo_name: str, use_cache: bool = True) -> str | None:
+def get_ci_status(repo_name: str) -> str | None:
     """Get CI status from GitHub Actions API with a short TTL cache.
 
     Returns None when the repo or workflow is missing (e.g. self-hosted clones
     with no GitHub Actions), so the dashboard omits the CI badge.
     """
     now = time.monotonic()
-    if use_cache:
-        cached = _ci_status_cache.get(repo_name)
-        if cached is not None:
-            cached_at, cached_value = cached
-            if now - cached_at < CI_STATUS_CACHE_TTL_SECONDS:
-                return cached_value
+    cached = _ci_status_cache.get(repo_name)
+    if cached is not None:
+        cached_at, cached_value = cached
+        if now - cached_at < CI_STATUS_CACHE_TTL_SECONDS:
+            return cached_value
 
     url = f"https://api.github.com/repos/momonala/{repo_name}/actions/workflows/ci.yml/runs?per_page=1"
     headers = {"Authorization": f"token {GITHUB_TOKEN}"} if GITHUB_TOKEN else {}
@@ -229,9 +228,10 @@ def parse_last_error(status_text: str) -> str | None:
     return _parse_status_field(status_text, "Error")
 
 
-def get_info_for_service(service: str, lines: int = 1000) -> str:
+def get_info_for_service(service: str) -> str:
+    """`systemctl status` header only; log lines are streamed live via /logs/stream."""
     result = subprocess.run(
-        ["systemctl", "status", "--no-pager", f"--lines={lines}", "--", service],
+        ["systemctl", "status", "--no-pager", "--lines=0", "--", service],
         text=True,
         capture_output=True,
     )
@@ -264,14 +264,14 @@ def get_service_health(service: str) -> ServiceStatus:
     )
 
 
-def get_service_status(service: str, include_ci: bool = True, status_lines: int = 0) -> ServiceStatus:
-    status_text = get_info_for_service(service, lines=status_lines)
+def get_service_status(service: str) -> ServiceStatus:
+    status_text = get_info_for_service(service)
     project_group, suffix = parse_service_name(service)
     state = service_state(parse_active_state(status_text))
     is_timer = service.endswith(".timer")
 
     # Only fetch CI status for primary project services (no suffix, not a timer)
-    ci_status = get_ci_status(project_group) if include_ci and suffix is None and not is_timer else None
+    ci_status = get_ci_status(project_group) if suffix is None and not is_timer else None
 
     uptime = None
     if state is ServiceState.ACTIVE:
