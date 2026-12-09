@@ -48,8 +48,7 @@
 
     function setCollapsed(root, collapsed) {
         isCollapsed = collapsed;
-        root.classList.toggle('system-chart--collapsed', collapsed);
-        window.SMTransitions?.setAccordionOpen(root, !collapsed);
+        window.SMTransitions.setAccordionOpen(root, !collapsed);
         const btn = root.querySelector('#serviceChartCollapse');
         if (btn) {
             btn.setAttribute('aria-expanded', String(!collapsed));
@@ -63,7 +62,7 @@
         }
         // The pill can't measure itself while the panel is collapsed
         // (offsetWidth is 0), so re-land it once the panel is open again.
-        window.SMTransitions?.syncPills(root, false);
+        window.SMTransitions.syncPills(root, false);
         if (!chart) return;
         chart.resize();
         poller.start();

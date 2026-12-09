@@ -267,7 +267,7 @@
         renderHost(info);
         renderIp(info.local_ip);
         renderReboot(info.boot_time);
-        window.ServiceMonitorSystemMetricsChart?.setBootTime(info.boot_time);
+        window.ServiceMonitorSystemMetricsChart.setBootTime(info.boot_time);
 
         setTile(container, 'cpu', {
             value: formatValue(info.cpu_percent, '%'),

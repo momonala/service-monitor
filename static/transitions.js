@@ -34,18 +34,6 @@
         info: '#icon-activity',
     };
 
-    function toastHost() {
-        let host = document.getElementById('toastHost');
-        if (!host) {
-            host = document.createElement('div');
-            host.id = 'toastHost';
-            host.className = 'toast-host';
-            host.setAttribute('aria-live', 'polite');
-            document.body.appendChild(host);
-        }
-        return host;
-    }
-
     /** The animated checkmark used by success toasts. */
     function buildSuccessCheck() {
         const wrap = document.createElement('span');
@@ -83,7 +71,7 @@
      * @param {'success' | 'error' | 'info'} [kind]
      */
     function showToast(message, kind = 'info') {
-        const host = toastHost();
+        const host = document.getElementById('toastHost');
 
         const toast = document.createElement('div');
         toast.className = `t-toast toast toast--${kind}`;
@@ -703,11 +691,8 @@
         showToast,
         setAccordionOpen,
         syncPills,
-        movePill,
-        attachSkeleton,
         revealSkeleton,
         setNumber,
-        morphText,
         flashLabel,
         softSwap,
         shakeError,

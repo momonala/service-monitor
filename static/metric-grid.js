@@ -83,11 +83,7 @@
         if (level) tile.classList.add(level);
 
         const valueEl = tile.querySelector('[data-role="value"]');
-        if (window.SMTransitions) {
-            window.SMTransitions.setNumber(valueEl, value);
-        } else {
-            valueEl.textContent = value;
-        }
+        window.SMTransitions.setNumber(valueEl, value);
 
         const subEl = tile.querySelector('[data-role="sub"]');
         if (subEl) subEl.textContent = sub ?? '';
@@ -97,7 +93,7 @@
 
         // Idempotent: the first tile written after a fetch lands is what
         // cross-fades the pulsing skeleton out.
-        window.SMTransitions?.revealSkeleton(container);
+        window.SMTransitions.revealSkeleton(container);
     }
 
     function formatMegabytes(mb) {
@@ -124,7 +120,7 @@
         p.className = 'metric-grid__placeholder';
         p.textContent = message;
         if (!p.isConnected) container.appendChild(p);
-        window.SMTransitions?.revealSkeleton(container);
+        window.SMTransitions.revealSkeleton(container);
     }
 
     function sidebarHref(project) {
@@ -197,7 +193,7 @@
             ...projectRows,
             ...(other.length ? [totalRow('Outside projects', format(otherTotal)), ...otherRows] : []),
         );
-        window.SMTransitions?.setupAvatarGroup(list);
+        window.SMTransitions.setupAvatarGroup(list);
     }
 
     function showBreakdownMessage(list, message) {
@@ -243,7 +239,7 @@
         let request = null;
 
         function setOpen(open) {
-            window.SMTransitions?.setAccordionOpen(accordion, open);
+            window.SMTransitions.setAccordionOpen(accordion, open);
             panel.inert = !open;
         }
 

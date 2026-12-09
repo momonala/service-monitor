@@ -359,11 +359,6 @@
   opacity: 1;
   filter: blur(0);
 }
-.t-skel.is-resetting .t-skel-skeleton,
-.t-skel.is-resetting .t-skel-content {
-  transition: none !important;
-}
-
 /* Pulse: place the animation on the bar/avatar children, not
    on the skeleton itself, so the skeleton's opacity / filter
    stay free for the cross-fade transition above. */
@@ -499,20 +494,6 @@
   transition: border-color var(--revert-dur, 280ms) ease-out;
 }
 
-.t-error-msg {
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity    var(--revert-dur, 280ms) ease-out,
-    visibility 0s linear var(--revert-dur, 280ms);
-}
-.t-input-wrap.is-error .t-error-msg {
-  opacity: 1;
-  visibility: visible;
-  transition:
-    opacity    var(--revert-dur, 280ms) ease-out,
-    visibility 0s linear 0s;
-}
 
 /* %-stops are cumulative durations as a fraction of the total
    (80, 60, 80, 60 = 280ms): 28.57%, 57.14%, 78.57%, 100%.
@@ -593,10 +574,6 @@
 }
 
 /* --- Tooltip open/close (17) ----------------------------- */
-.t-tt-wrap {
-  position: relative;
-  display: inline-block;
-}
 .t-tt {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -620,17 +597,6 @@
     opacity   var(--tt-out-dur) var(--tt-out-ease),
     transform var(--tt-out-dur) var(--tt-out-ease);
 }
-/* The delay belongs ONLY to the hover rule so leaving the
-   trigger snaps the delay back to 0. */
-.t-tt-wrap:hover .t-tt,
-.t-tt-trigger:focus-visible + .t-tt {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
-  transition-duration: var(--tt-in-dur);
-  transition-timing-function: var(--tt-in-ease);
-  transition-delay: var(--tt-delay);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .t-tt { transition: none !important; }
 }

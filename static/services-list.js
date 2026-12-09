@@ -89,7 +89,7 @@
             if (matches) visibleCount += 1;
         });
 
-        window.ServiceMonitorNotifications?.announceStatus(
+        window.ServiceMonitorNotifications.announceStatus(
             `${visibleCount} service${visibleCount !== 1 ? 's' : ''} found`,
         );
     }
@@ -142,7 +142,7 @@
                     });
                 }
 
-                window.ServiceMonitorSidebarDetails?.load();
+                window.ServiceMonitorSidebarDetails.load();
 
                 const searchValue = document.getElementById('serviceSearch')?.value;
                 if (searchValue) {
@@ -166,7 +166,7 @@
         });
         // Clearing the field dissolves the typed text away; re-filter on the
         // spot rather than waiting for the tween to finish.
-        window.SMTransitions?.setupInputClear(serviceSearch, (value) => filterServices(value));
+        window.SMTransitions.setupInputClear(serviceSearch, (value) => filterServices(value));
     }
 
     function showWelcomeMessage() {
@@ -176,7 +176,7 @@
         }
         sessionStorage.setItem('servicemonitor:welcomed', 'true');
         const serviceCount = document.querySelectorAll('.service-item').length;
-        window.ServiceMonitorNotifications?.announceStatus(
+        window.ServiceMonitorNotifications.announceStatus(
             `Service Monitor loaded. ${serviceCount} services available.`,
         );
     }

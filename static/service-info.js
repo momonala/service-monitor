@@ -13,7 +13,6 @@
         { id: 'writes', icon: 'activity', label: 'Disk writes', bar: false },
     ];
 
-    let timer = null;
 
     function render(container, info) {
         if (!container.querySelector('.metric')) buildTiles(container, TILES);
@@ -51,9 +50,8 @@
         if (!container) return;
         const service = container.dataset.service;
         if (!service) return;
-        if (timer) clearInterval(timer);
         refresh(container, service);
-        timer = setInterval(() => refresh(container, service), REFRESH_INTERVAL);
+        setInterval(() => refresh(container, service), REFRESH_INTERVAL);
     }
 
     window.ServiceMonitorServiceInfo = { init };

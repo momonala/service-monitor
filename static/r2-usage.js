@@ -1,7 +1,7 @@
 (function() {
     'use strict';
 
-    const { levelFor, buildTiles, setTile, showGridError, bindBreakdowns } = window.SMMetricGrid;
+    const { levelFor, formatValue, buildTiles, setTile, showGridError, bindBreakdowns } = window.SMMetricGrid;
 
     const REFRESH_INTERVAL = 60000; // server caches for 5 min; poll faster just to catch that refresh
 
@@ -31,10 +31,6 @@
         return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;
     }
 
-    function formatPct(pct) {
-        return pct == null ? '—' : `${pct}%`;
-    }
-
     function formatCompact(count) {
         return count >= 1_000_000
             ? `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
@@ -55,7 +51,7 @@
         }
 
         setTile(container, 'storage', {
-            value: formatPct(usage.storage_pct),
+            value: formatValue(usage.storage_pct, '%'),
             sub: usage.storage_bytes == null
                 ? ''
                 : `${(usage.storage_bytes / 1e9).toFixed(2)} / ${FREE_TIER_STORAGE_GB} GB`,
@@ -64,14 +60,14 @@
         });
 
         setTile(container, 'class_a', {
-            value: formatPct(usage.class_a_pct),
+            value: formatValue(usage.class_a_pct, '%'),
             sub: formatCount(usage.class_a_requests, FREE_TIER_CLASS_A_REQUESTS),
             level: levelFor(usage.class_a_pct, WARN_PCT, CRIT_PCT),
             fill: usage.class_a_pct,
         });
 
         setTile(container, 'class_b', {
-            value: formatPct(usage.class_b_pct),
+            value: formatValue(usage.class_b_pct, '%'),
             sub: formatCount(usage.class_b_requests, FREE_TIER_CLASS_B_REQUESTS),
             level: levelFor(usage.class_b_pct, WARN_PCT, CRIT_PCT),
             fill: usage.class_b_pct,

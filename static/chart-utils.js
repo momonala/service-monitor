@@ -58,7 +58,7 @@
         root.querySelectorAll(selector).forEach((btn) => {
             setPressed(btn, btn.dataset[dataKey] === activeValue);
         });
-        window.SMTransitions?.syncPills(root);
+        window.SMTransitions.syncPills(root);
     }
 
     /**
