@@ -1,5 +1,6 @@
 tunnel: raspberrypi-tunnel
 credentials-file: /home/mnalavadi/.cloudflared/raspberrypi-tunnel.json
+protocol: http2
 ingress:
   - hostname: service-monitor.mnalavadi.org
     service: http://localhost:5001
@@ -17,14 +18,18 @@ ingress:
     service: http://localhost:5007
   - hostname: energy-monitor.mnalavadi.org
     service: http://localhost:5008
-  - hostname: ios-health.mnalavadi.org
-    service: http://localhost:5009
   - hostname: task-manager.mnalavadi.org
     service: http://localhost:5010
-  - hostname: whats-on-the-menu.mnalavadi.org
-    service: http://localhost:5011
   - hostname: cycle-tracker.mnalavadi.org
     service: http://localhost:5012
   - hostname: spyglass.mnalavadi.org
     service: http://localhost:5013
+  - hostname: claude-usage-notch-server.mnalavadi.org
+    service: http://localhost:5014
+  - hostname: personal-finances.mnalavadi.org
+    service: http://localhost:5015
+  - hostname: my-cloud.mnalavadi.org
+    service: http://localhost:5016
+  - hostname: surprise.mnalavadi.org
+    service: http://localhost:5017
   - service: http_status:404
