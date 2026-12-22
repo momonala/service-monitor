@@ -5,6 +5,10 @@
 
 Personal notes for Raspberry Pi setup and configuration. Because I have to look this up every time.
 
+## Screenshots
+
+![Service status and system metrics](static/img/screenshot.png)
+
 ## Configuration
 
 Export your Pi hostname/IP and username:
