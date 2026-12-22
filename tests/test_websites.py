@@ -22,8 +22,8 @@ def test_read_tunnel_routes_keeps_only_local_http_rules(tmp_path: Path):
 
 def test_project_websites_one_link_per_live_project_port_labelled_by_hostname():
     routes = [
-        ("servicemonitor.example.org", 5001),
-        ("inspectordetector.example.org", 5002),
+        ("service-monitor.example.org", 5001),
+        ("inspector-detector.example.org", 5002),
         ("trace.example.org", 5003),
         ("incognita.example.org", 5004),
         ("whats-on-the-menu.example.org", 5011),
@@ -43,9 +43,9 @@ def test_project_websites_one_link_per_live_project_port_labelled_by_hostname():
     assert project_websites(routes, listening, own_port=5001) == [
         {"name": "incognita", "project": "incognita", "url": "https://incognita.example.org"},
         {
-            "name": "inspectordetector",
+            "name": "inspector-detector",
             "project": "inspector-detector",
-            "url": "https://inspectordetector.example.org",
+            "url": "https://inspector-detector.example.org",
         },
         {"name": "my-cloud", "project": "my-cloud", "url": "https://my-cloud.example.org"},
         {"name": "trace", "project": "incognita", "url": "https://trace.example.org"},

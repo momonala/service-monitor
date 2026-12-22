@@ -1,9 +1,9 @@
 tunnel: raspberrypi-tunnel
 credentials-file: /home/mnalavadi/.cloudflared/raspberrypi-tunnel.json
 ingress:
-  - hostname: servicemonitor.mnalavadi.org
+  - hostname: service-monitor.mnalavadi.org
     service: http://localhost:5001
-  - hostname: inspectordetector.mnalavadi.org
+  - hostname: inspector-detector.mnalavadi.org
     service: http://localhost:5002
   - hostname: trace.mnalavadi.org
     service: http://localhost:5003

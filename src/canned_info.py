@@ -46,9 +46,9 @@ canned_websites = [
     {"name": "energy-monitor", "project": "energy-monitor", "url": "https://energy-monitor.mnalavadi.org"},
     {"name": "incognita", "project": "incognita", "url": "https://incognita.mnalavadi.org"},
     {
-        "name": "inspectordetector",
+        "name": "inspector-detector",
         "project": "inspector-detector",
-        "url": "https://inspectordetector.mnalavadi.org",
+        "url": "https://inspector-detector.mnalavadi.org",
     },
     {"name": "my-cloud", "project": "my-cloud", "url": "https://my-cloud.mnalavadi.org"},
     {
