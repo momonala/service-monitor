@@ -8,8 +8,9 @@ from dotenv import dotenv_values, load_dotenv
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(_PROJECT_ROOT / ".env")
 
-TELEGRAM_API_TOKEN = os.environ.get("TELEGRAM_API_TOKEN", "")
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+APNS_KEY = os.environ.get("APNS_KEY", "")
+APNS_KEY_ID = os.environ.get("APNS_KEY_ID", "")
+APNS_TEAM_ID = os.environ.get("APNS_TEAM_ID", "")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 INSPECTOR_DETECTOR_UV_PATH = os.environ.get("INSPECTOR_DETECTOR_UV_PATH", "/home/mnalavadi/.local/bin/uv")
 INSPECTOR_DETECTOR_CWD = os.environ.get("INSPECTOR_DETECTOR_CWD", "/home/mnalavadi/inspector_detector")

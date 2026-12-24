@@ -11,7 +11,6 @@ import src.scheduler as sched
 from src.app import app
 from src.scheduler import service_health_check, set_alert_frequency
 from src.services import ServiceState, get_service_health, get_service_status
-from src.telegram import _format_service_failure_alert
 
 SERVICE = "projects_foo.service"
 TIMER = "projects_foo_ping.timer"
@@ -222,16 +221,6 @@ def test_muted_service_stays_muted_across_recovery(tmp_path, monkeypatch):
         (NOW + timedelta(minutes=10), "failed"),
     ]
     assert _alerts_sent(checks) == []
-
-
-def test_failure_alert_reports_derived_flags():
-    with (
-        patch("src.services.subprocess.run", side_effect=_fake_systemctl(FIXTURES["failed"])),
-        patch("src.services.get_ci_status", return_value=None),
-    ):
-        status = get_service_status(SERVICE)
-    message = _format_service_failure_alert(status)
-    assert "*Is Active:* `False`\n*Is Failed:* `True`\n" in message
 
 
 ACTIVE_WITH_FAILED_ELSEWHERE = {

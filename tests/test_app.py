@@ -4,10 +4,10 @@ import subprocess
 from unittest.mock import patch
 
 import pytest
-from requests import RequestException
 
 from src.app import app
 from src.env import INSPECTOR_DETECTOR_CWD, INSPECTOR_DETECTOR_UV_PATH
+from src.push import PushError
 from src.services import ServiceState, ServiceStatus
 
 
@@ -72,6 +72,55 @@ def test_restart_service(mock_popen, mock_get_services, mock_is_linux, client):
     response = client.post("/restart", data={})
     assert response.status_code == 400
     assert b"service parameter required" in response.data
+
+
+@patch("src.app.is_linux", return_value=True)
+@patch("src.app.get_services", return_value=["projects_test.service"])
+@patch("src.app.subprocess.Popen")
+def test_json_restart_answers_without_redirecting(mock_popen, mock_get_services, mock_is_linux, client):
+    response = client.post("/api/services/restart", json={"service": "projects_test.service"})
+    assert (response.status_code, response.get_json()) == (200, {"ok": True})
+    assert mock_popen.call_args.args[0] == ["sudo", "systemctl", "restart", "projects_test.service"]
+
+    mock_popen.side_effect = OSError("spawn failed")
+    response = client.post("/api/services/restart", json={"service": "projects_test.service"})
+    assert (response.status_code, response.get_json()) == (500, {"error": "Restart failed"})
+
+
+@patch("src.app.is_linux", return_value=True)
+@patch("src.app.get_services", return_value=["projects_test.service"])
+@patch("src.app.subprocess.Popen")
+@patch("src.app.get_info_for_service", return_value="Active: active (running)\n")
+def test_json_service_routes_reject_unknown_services(
+    mock_info, mock_popen, mock_get_services, mock_is_linux, client
+):
+    assert client.post("/api/services/restart", json={"service": "ssh.service"}).status_code == 400
+    assert client.get("/api/services/status?service=--help").status_code == 400
+    mock_popen.assert_not_called()
+    mock_info.assert_not_called()
+
+    response = client.get("/api/services/status?service=projects_test.service")
+    assert response.get_json() == {"status": "Active: active (running)"}
+
+
+@patch("src.app.is_linux", return_value=True)
+@patch("src.app.get_websites", return_value=[{"name": "foo", "project": "foo", "url": "https://foo.example"}])
+def test_websites_lists_the_tunnel_sites(mock_websites, mock_is_linux, client):
+    assert client.get("/api/websites").get_json() == {
+        "websites": [{"name": "foo", "project": "foo", "url": "https://foo.example"}]
+    }
+
+
+def test_push_token_is_stored_only_when_it_is_hex(client, tmp_path, monkeypatch):
+    path = tmp_path / "push_device_token"
+    monkeypatch.setattr("src.push.DEVICE_TOKEN_PATH", path)
+
+    assert client.post("/api/push-token", json={"token": "../etc"}).status_code == 400
+    assert client.post("/api/push-token", json={}).status_code == 400
+    assert not path.exists()
+
+    assert client.post("/api/push-token", json={"token": "ab12"}).status_code == 200
+    assert path.read_text() == "ab12"
 
 
 @patch("src.app.subprocess.run")
@@ -255,9 +304,9 @@ def test_alert_settings_post_invalid(client):
     assert response.status_code == 400
 
 
-@patch("src.app.send_telegram_message")
+@patch("src.app.send_markdown_alert")
 def test_send_alert_success(mock_send, client):
-    """POST /api/alert sends the custom Markdown message to Telegram."""
+    """POST /api/alert pushes the message."""
     response = client.post("/api/alert", json={"message": "*Alert:* `disk full`"})
     assert response.status_code == 200
     assert response.get_json() == {"ok": True}
@@ -278,9 +327,9 @@ def test_send_alert_rejects_invalid_message(payload, client):
     assert response.get_json()["ok"] is False
 
 
-@patch("src.app.send_telegram_message", side_effect=RequestException("telegram down"))
-def test_send_alert_telegram_failure(mock_send, client):
-    """POST /api/alert returns 502 when Telegram delivery fails."""
+@patch("src.app.send_markdown_alert", side_effect=PushError("apple down"))
+def test_send_alert_push_failure(mock_send, client):
+    """POST /api/alert returns 502 when the push fails."""
     response = client.post("/api/alert", json={"message": "something broke"})
     assert response.status_code == 502
     assert response.get_json() == {"ok": False, "error": "failed to send alert"}
