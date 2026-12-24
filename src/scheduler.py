@@ -7,12 +7,11 @@ from enum import StrEnum
 from pathlib import Path
 
 import schedule
-from requests import RequestException
 
 from src.host_info import refresh_host_health
+from src.push import PushError, send_service_failure_alert
 from src.services import get_service_status, get_services
 from src.system_metrics import SAMPLE_INTERVAL_SECONDS, start_metrics_sampler
-from src.telegram import send_service_failure_alert
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +115,7 @@ def _clear_alerted(service_name: str) -> None:
 
 
 def service_health_check() -> None:
-    """Check the health of services and send Telegram alerts for failures."""
+    """Check the health of services and push an alert for each failure."""
     services = get_services()
     service_statuses = [get_service_status(svc) for svc in services]
     for service_status in service_statuses:
@@ -131,7 +130,7 @@ def service_health_check() -> None:
             continue
         try:
             send_service_failure_alert(service_status)
-        except RequestException:
+        except PushError:
             logger.exception("Failed to send alert for %s", service_status.name)
             continue
         _mark_alerted(service_status.name)

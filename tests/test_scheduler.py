@@ -4,9 +4,9 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from requests import RequestException
 
 import src.scheduler as sched
+from src.push import PushError
 from src.scheduler import AlertState, on_check, service_health_check
 from src.services import ServiceState, ServiceStatus
 
@@ -68,7 +68,7 @@ def test_unknown_service_uses_hourly_default(mock_datetime):
     assert sched._check_alert_state("projects_unknown.service", failed=True) is AlertState.FIRING
 
 
-@patch("src.scheduler.send_service_failure_alert", side_effect=RequestException("down"))
+@patch("src.scheduler.send_service_failure_alert", side_effect=PushError("down"))
 @patch("src.scheduler.get_service_status")
 @patch("src.scheduler.get_services", return_value=["projects_foo.service"])
 def test_health_check_does_not_mark_alerted_when_send_fails(mock_get_services, mock_get_status, mock_alert):

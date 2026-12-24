@@ -210,6 +210,12 @@ def parse_active_state(status_text: str) -> str:
     return match.group(1) if match else ""
 
 
+def parse_active_line(status_text: str) -> str | None:
+    """Return everything after `Active:`, such as "failed (Result: exit-code) since ..."."""
+    match = re.search(r"^\s*Active:\s+(.+)$", status_text, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
 def _parse_status_field(status_text: str, field: str) -> str | None:
     """Return the value of a `Field: value` line in `systemctl status` output."""
     match = re.search(rf"{field}: (.*?)(?:\n|$)", status_text)

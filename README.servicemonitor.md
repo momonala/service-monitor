@@ -23,7 +23,7 @@ flowchart LR
         CF[Cloudflared Tunnel]
         Browser[Browser]
         Other[Other services]
-        TG[Telegram Bot API]
+        Hub[Hub iPhone app]
     end
 
     SVC1 -->|systemctl status/list-units| Flask
@@ -31,9 +31,10 @@ flowchart LR
     Flask <-->|HTTP| CF
     CF <-->|HTTPS| Browser
     Sched -->|every 5 min| SVC1
-    Sched -->|send_service_failure_alert| TG
+    Sched -->|failure alert via APNs| Hub
     Other -->|POST /api/alert| Flask
-    Flask -->|send_telegram_message| TG
+    Flask -->|project alert via APNs| Hub
+    Hub -->|JSON API| CF
 ```
 
 **Data Flow:**
@@ -42,7 +43,7 @@ flowchart LR
 3. Renders dashboard; sidebar details loaded async via `/api/services/sidebar-details`
 4. Live logs streamed via SSE at `/logs/stream` (journalctl -f)
 5. Restart commands sent via `sudo systemctl restart`
-6. Background scheduler checks health every 5 minutes; failed services send Telegram alerts via `send_service_failure_alert` (rate-limited per service: `hourly` / `daily` / `muted`)
+6. Background scheduler checks health every 5 minutes; failed services push an alert to Hub via `send_service_failure_alert` (rate-limited per service: `hourly` / `daily` / `muted`)
 7. Other apps can POST custom Markdown alerts to `/api/alert` (always sends; no auth)
 8. Dashboard home polls `/api/system-info` every 10s for host vitals (temp, CPU, memory, disk, uptime), plus host identity (model, OS, kernel, Python) and health flags (`vcgencmd get_throttled`, `/var/run/reboot-required`, pending apt upgrades, NTP sync, `cloudflared` status). The scheduler refreshes health every minute; the apt count only runs when you click Check in the sidebar (`POST /api/apt-updates`, `host_info.py`)
 9. A background sampler (`system_metrics.py`) polls host vitals at 1Hz and, on each 30s flush, also samples per-service RAM/CPU (anonymous memory from each unit's cgroup `memory.stat`, CPU from `systemctl show CPUUsageNSec`). Both are stored as one tick per 30s via `metrics_store.py`, buffered in memory and written to `data/system_metrics.db` every 5 minutes (7-day retention). The dashboard history chart reads host series from `/api/system-info/history`; the service-detail view reads per-service series from `/api/services/history`
@@ -108,7 +109,7 @@ service-monitor/
 │   ├── metrics_store.py  # buffered, time-keyed SQLite storage for the sampler's ticks
 │   ├── backup_status.py # Per-project cloud-backup freshness, read from the R2 db backup's manifest
 │   ├── r2_usage.py     # Cloudflare R2 usage for the current billing month, vs. the free tier
-│   ├── telegram.py     # Shared Telegram transport; service-failure message formatting
+│   ├── push.py         # Alerts to the Hub iPhone app through Apple push (APNs)
 │   ├── canned_info.py  # Static website links + canned ServiceStatus fixtures for dev/testing
 │   ├── env.py          # Loads secrets and host paths from .env
 │   └── config.py       # CLI tool that reads pyproject.toml config values
@@ -134,7 +135,7 @@ service-monitor/
 ├── tests/
 │   ├── test_app.py
 │   ├── test_scheduler.py
-│   ├── test_telegram.py
+│   ├── test_push.py
 │   ├── test_services.py
 │   ├── test_system_metrics.py
 │   ├── test_backup_status.py
@@ -157,8 +158,9 @@ Secrets and host paths live in `.env` (gitignored), loaded by `src/env.py`. Copy
 
 | Variable | Required | Description |
 |---|---|---|
-| `TELEGRAM_API_TOKEN` | Yes | Telegram bot token for failure + custom alerts |
-| `TELEGRAM_CHAT_ID` | Yes | Telegram chat ID to send alerts to |
+| `APNS_KEY` | Yes | Apple push signing key (.p8 contents), the same one wordle-alarm uses |
+| `APNS_KEY_ID` | Yes | ID of that key |
+| `APNS_TEAM_ID` | Yes | Apple developer team ID |
 | `GITHUB_TOKEN` | No | GitHub PAT for CI status; unauthenticated rate limit applies if empty |
 | `INSPECTOR_DETECTOR_UV_PATH` | No | Path to `uv` binary on the Pi |
 | `INSPECTOR_DETECTOR_CWD` | No | Working directory for the inspector-detector check |
@@ -181,7 +183,11 @@ Secrets and host paths live in `.env` (gitignored), loaded by `src/env.py`. Copy
 | `/api/system-info/history` | GET | JSON: windowed host vitals time series for the dashboard chart (`window` param) |
 | `/api/services/current` | GET | JSON: one service's most recent CPU/memory reading, for the live tiles on its detail view (`service` param) |
 | `/api/services/history` | GET | JSON: one service's RAM/CPU time series for the detail-view chart (`service`, `window` params) |
-| `/api/alert` | POST | Send a custom Telegram alert (Markdown `message`; no auth/rate limit) |
+| `/api/alert` | POST | Push another project's alert to Hub (`message`; no auth/rate limit) |
+| `/api/push-token` | POST | Store the phone's push token (`token`), replacing the previous one |
+| `/api/services/restart` | POST | Restart a service, answering with JSON (`service`) |
+| `/api/services/status` | GET | JSON: `systemctl status` header of one service (`service` param) |
+| `/api/websites` | GET | JSON: project sites the tunnel serves (`name`, `project`, `url`) |
 | `/api/alert-settings` | GET | Per-service alert frequencies (`hourly` / `daily` / `muted`) |
 | `/api/alert-settings` | POST | Update one service’s alert frequency |
 | `/inspector-detector/check` | POST | Run Inspector Detector inspection check (service-specific) |
@@ -361,9 +367,8 @@ which happens when the kernel's memory cgroup controller is disabled — on Rasp
 
 ### POST `/api/alert`
 
-Send a custom Telegram alert from another service. No auth; always sends (caller controls spam).
-Uses the same Telegram transport as failure alerts (`send_telegram_message` in `src/telegram.py`) with
-`parse_mode=Markdown` (caller supplies valid Markdown).
+Push an alert from another service to Hub. No auth; always sends (caller controls spam). The first line
+of `message` becomes the title. `*` and backticks are removed, because notifications are plain text.
 
 **Request:**
 ```json
@@ -376,7 +381,7 @@ Uses the same Telegram transport as failure alerts (`send_telegram_message` in `
 ```json
 {"ok": true}
 ```
-`400` if `message` is missing/empty (`{"ok": false, "error": "..."}`); `502` if Telegram delivery fails.
+`400` if `message` is missing/empty (`{"ok": false, "error": "..."}`); `502` if the push fails.
 
 ### GET/POST `/api/alert-settings`
 
@@ -413,7 +418,7 @@ starting at `ALERT_RESET_HOUR`, default 6 AM).
 | Sidebar collapse | The collapse toggle is available from 640px up (tablet included); state persists in `localStorage` under `servicemonitor:sidebar-collapsed`. Below 640px the sidebar is a drawer driven by the hamburger instead |
 | Project groups | Services sharing the same base name (e.g. `projects_energy-monitor_*`) are visually grouped in the sidebar |
 | CI status | Fetched from GitHub Actions API for services without a suffix; cached 60s per repo |
-| Telegram alerts | One transport (`send_telegram_message`); service failures use `send_service_failure_alert`; custom messages use `POST /api/alert` |
+| Alerts | `src/push.py` sends them to the phone that last registered with `/api/push-token`. A failure alert that could not be sent is retried at the next check |
 | Alert frequency | Per-service `muted` / `hourly` / `daily`; persisted in `alert_settings.json`; last-sent times kept in memory |
 | Metrics sampler | One background thread (`system_metrics.py`): host vitals at 1Hz, flushed as a 30s avg+max row; per-service RAM/CPU sampled on the same 30s flush. Linux-only (no-op off-Pi). Started by `start_scheduler` |
 
@@ -466,7 +471,7 @@ samples  (one row per 30s tick; host avg + max of the 1Hz ticks, plus every serv
 | Unit filter pattern | `src/services.py` (`_list_systemd_units`) | `projects_*` | Which systemd units are monitored |
 | `DEFAULT_ALERT_FREQUENCY` | `src/scheduler.py` | `hourly` | Default frequency when a service has no saved setting |
 | `ALERT_RESET_HOUR` | `src/scheduler.py` | `6` | Hour (local time) at which the daily alert window resets |
-| Health-check interval | `src/scheduler.py` | 5 minutes | How often failed services are scanned for Telegram alerts |
+| Health-check interval | `src/scheduler.py` | 5 minutes | How often failed services are scanned for alerts |
 
 ## External Dependencies
 
@@ -474,7 +479,7 @@ samples  (one row per 30s tick; host avg + max of the 1Hz ticks, plus every serv
 |---|---|---|
 | systemd | Service management | Local system |
 | Cloudflared | HTTPS tunnel | Cloudflare account |
-| Telegram Bot API | Failure + custom alerts | Bot token in `.env` |
+| Apple Push Notification service | Alerts to Hub | Signing key in `.env` |
 | GitHub Actions API | CI status badges | PAT in `.env` (optional) |
 | Cloudflare R2 API | Usage reporting | Account ID + API token in `.env` (optional) |
 | rclone (`r2:` remote) | Cloud-backup freshness checks | rclone config on the Pi (optional) |

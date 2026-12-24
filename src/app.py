@@ -11,7 +11,6 @@ from dataclasses import asdict, fields
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, stream_with_context, url_for
-from requests import RequestException
 
 from src.backup_status import backup_statuses_for_groups
 from src.canned_info import (
@@ -24,6 +23,7 @@ from src.canned_info import (
 from src.config import FLASK_PORT
 from src.env import INSPECTOR_DETECTOR_CWD, INSPECTOR_DETECTOR_UV_PATH
 from src.host_info import check_apt_updates, get_host_health, get_host_identity
+from src.push import PushError, save_device_token, send_markdown_alert
 from src.r2_usage import R2_BREAKDOWNS, R2UsageSummary, fetch_r2_usage_summary, r2_breakdown_payload
 from src.scheduler import (
     DEFAULT_ALERT_FREQUENCY,
@@ -54,7 +54,6 @@ from src.system_metrics import (
     service_history_payload,
     temperature_window_stats,
 )
-from src.telegram import send_telegram_message
 from src.websites import get_websites
 
 logging.basicConfig(level=logging.INFO)
@@ -88,6 +87,17 @@ def _validate_window(window: str) -> str | None:
     return None
 
 
+def _trigger_restart(service: str) -> None:
+    """Start the restart without waiting for it. Needs a sudoers rule for the running user."""
+    subprocess.Popen(
+        ["sudo", "systemctl", "restart", service],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    logger.info("Triggered restart for service %s", service)
+
+
 @app.route("/restart", methods=["POST"])
 def restart_service():
     """Trigger a service restart and immediately redirect back to the index view."""
@@ -102,20 +112,42 @@ def restart_service():
             return "Unknown service", 400
 
     try:
-        # Requires appropriate sudoers configuration for the running user
-        subprocess.Popen(
-            ["sudo", "systemctl", "restart", service],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-        logger.info("Triggered restart for service %s", service)
+        _trigger_restart(service)
     except OSError as exc:
         logger.error("Failed to trigger restart for %s: %s", service, exc)
         return f"Failed to trigger restart for {service}", 500
 
     # `done` is consumed (and stripped from the URL) by the front-end toast.
     return redirect(url_for("index", service=service, done="restart"))
+
+
+@app.route("/api/services/restart", methods=["POST"])
+def restart_service_json():
+    """Trigger a service restart. Expects JSON {service}."""
+    service = (request.get_json(silent=True) or {}).get("service", "")
+    if not _is_known_service(service):
+        return jsonify({"error": "Unknown service"}), 400
+    try:
+        _trigger_restart(service)
+    except OSError:
+        logger.exception("Failed to trigger restart for %s", service)
+        return jsonify({"error": "Restart failed"}), 500
+    return jsonify({"ok": True})
+
+
+@app.route("/api/services/status")
+def service_status_text():
+    """Return the `systemctl status` header of one service."""
+    service = request.args.get("service", "")
+    if not _is_known_service(service):
+        return jsonify({"error": "Unknown service"}), 400
+    return jsonify({"status": get_info_for_service(service).strip() if is_linux() else ""})
+
+
+@app.route("/api/websites")
+def websites():
+    """Return the project sites the Cloudflare Tunnel serves, as [{name, project, url}]."""
+    return jsonify({"websites": get_websites(own_port=FLASK_PORT) if is_linux() else canned_websites})
 
 
 @app.route("/api/apt-updates", methods=["POST"])
@@ -202,18 +234,28 @@ def stream_logs():
 
 @app.route("/api/alert", methods=["POST"])
 def send_alert():
-    """Send a custom Telegram alert. Expects JSON {message} with Telegram Markdown."""
+    """Push another project's alert to Hub. Expects JSON {message}, whose first line is the title."""
     data = request.get_json(silent=True) or {}
     message = data.get("message", "")
     if not isinstance(message, str) or not message.strip():
         return jsonify({"ok": False, "error": "message parameter required"}), 400
 
     try:
-        send_telegram_message(message)
-    except RequestException:
-        logger.exception("Failed to send custom Telegram alert")
+        send_markdown_alert(message)
+    except PushError:
+        logger.exception("Failed to push custom alert")
         return jsonify({"ok": False, "error": "failed to send alert"}), 502
 
+    return jsonify({"ok": True})
+
+
+@app.route("/api/push-token", methods=["POST"])
+def push_token():
+    """Store the phone's push token. Expects JSON {token}."""
+    try:
+        save_device_token(request.get_json()["token"])
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "token must be a hex string"}), 400
     return jsonify({"ok": True})
 
 
