@@ -313,15 +313,24 @@ def test_send_alert_success(mock_send, client):
     mock_send.assert_called_once_with("*Alert:* `disk full`")
 
 
+@patch("src.app.send_markdown_alert")
+def test_send_alert_passes_on_what_to_open(mock_send, client):
+    response = client.post("/api/alert", json={"message": "Bike\nMoved", "app": "find-my", "item": "a/b="})
+    assert response.status_code == 200
+    mock_send.assert_called_once_with("Bike\nMoved", app="find-my", item="a/b=")
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         {"message": "   "},
         {"message": 123},
+        {"message": "Bike", "app": ""},
+        {"message": "Bike", "app": "find-my", "item": 5},
     ],
 )
-def test_send_alert_rejects_invalid_message(payload, client):
-    """POST /api/alert requires a non-empty string message."""
+def test_send_alert_rejects_invalid_payload(payload, client):
+    """POST /api/alert requires a non-empty string message, and names what to open with non-empty strings."""
     response = client.post("/api/alert", json=payload)
     assert response.status_code == 400
     assert response.get_json()["ok"] is False

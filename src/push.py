@@ -13,6 +13,7 @@ from src.services import ServiceStatus, parse_active_line
 # Development-signed builds get sandbox tokens; a TestFlight build needs api.push.apple.com.
 APNS_HOST = "https://api.sandbox.push.apple.com"
 HUB_BUNDLE_ID = "org.mnalavadi.Hub"
+SERVICE_MONITOR_APP = "service-monitor"
 DEVICE_TOKEN_PATH = Path(__file__).parent.parent / "data" / "push_device_token"
 EXPIRY_SECONDS = 24 * 60 * 60
 # APNs refuses payloads over 4 KB.
@@ -38,25 +39,38 @@ def send_service_failure_alert(status: ServiceStatus, transport: httpx.BaseTrans
     send_push(f"{status.display_name} failed", reason, transport, item=status.name)
 
 
-def send_markdown_alert(message: str, transport: httpx.BaseTransport | None = None) -> None:
+def send_markdown_alert(
+    message: str,
+    transport: httpx.BaseTransport | None = None,
+    *,
+    app: str = SERVICE_MONITOR_APP,
+    item: str | None = None,
+) -> None:
     """Send another project's alert, titled with its first line. Raises PushError if it could not be sent."""
     title, _, body = re.sub(r"[*`]", "", message).strip().partition("\n")
-    send_push(title, body, transport)
+    send_push(title, body, transport, app=app, item=item)
 
 
 def send_push(
-    title: str, body: str, transport: httpx.BaseTransport | None = None, *, item: str | None = None
+    title: str,
+    body: str,
+    transport: httpx.BaseTransport | None = None,
+    *,
+    app: str = SERVICE_MONITOR_APP,
+    item: str | None = None,
 ) -> None:
-    """`item` is what Hub opens when the alert is tapped. Raises PushError if the alert could not be sent."""
+    """Tapping the alert opens `item` in Hub's mini app `app`. Raises PushError if it could not be sent."""
     try:
-        response = _post(title[:MAX_TITLE_LENGTH], body[:MAX_BODY_LENGTH], item, transport)
+        response = _post(title[:MAX_TITLE_LENGTH], body[:MAX_BODY_LENGTH], app, item, transport)
     except (OSError, ValueError, httpx.HTTPError, jwt.PyJWTError) as error:
         raise PushError(f"{type(error).__name__}: {error}") from error
     if response.status_code != 200:
         raise PushError(f"APNs returned {response.status_code}: {response.text}")
 
 
-def _post(title: str, body: str, item: str | None, transport: httpx.BaseTransport | None) -> httpx.Response:
+def _post(
+    title: str, body: str, app: str, item: str | None, transport: httpx.BaseTransport | None
+) -> httpx.Response:
     device_token = DEVICE_TOKEN_PATH.read_text()
     now = int(time.time())
     provider_token = jwt.encode(
@@ -71,7 +85,7 @@ def _post(title: str, body: str, item: str | None, transport: httpx.BaseTranspor
     }
     payload = {
         "aps": {"alert": {"title": title, "body": body}, "sound": "default", "mutable-content": 1},
-        "app": "service-monitor",
+        "app": app,
     }
     if item:
         payload["item"] = item

@@ -183,7 +183,7 @@ Secrets and host paths live in `.env` (gitignored), loaded by `src/env.py`. Copy
 | `/api/system-info/history` | GET | JSON: windowed host vitals time series for the dashboard chart (`window` param) |
 | `/api/services/current` | GET | JSON: one service's most recent CPU/memory reading, for the live tiles on its detail view (`service` param) |
 | `/api/services/history` | GET | JSON: one service's RAM/CPU time series for the detail-view chart (`service`, `window` params) |
-| `/api/alert` | POST | Push another project's alert to Hub (`message`; no auth/rate limit) |
+| `/api/alert` | POST | Push another project's alert to Hub (`message`, optional `app` and `item`; no auth/rate limit) |
 | `/api/push-token` | POST | Store the phone's push token (`token`), replacing the previous one |
 | `/api/services/restart` | POST | Restart a service, answering with JSON (`service`) |
 | `/api/services/status` | GET | JSON: `systemctl status` header of one service (`service` param) |
@@ -370,10 +370,15 @@ which happens when the kernel's memory cgroup controller is disabled — on Rasp
 Push an alert from another service to Hub. No auth; always sends (caller controls spam). The first line
 of `message` becomes the title. `*` and backticks are removed, because notifications are plain text.
 
+Tapping the alert opens Service Monitor in Hub, or the mini app whose id is in `app`. `item` is what that
+mini app then opens. Both are optional.
+
 **Request:**
 ```json
 {
-  "message": "*Backup failed* on `projects_foo.service`"
+  "message": "Bike\nMoved 250 m",
+  "app": "find-my",
+  "item": "057B76E8"
 }
 ```
 
@@ -381,7 +386,7 @@ of `message` becomes the title. `*` and backticks are removed, because notificat
 ```json
 {"ok": true}
 ```
-`400` if `message` is missing/empty (`{"ok": false, "error": "..."}`); `502` if the push fails.
+`400` if `message` is missing/empty, or `app` or `item` is not a non-empty string (`{"ok": false, "error": "..."}`); `502` if the push fails.
 
 ### GET/POST `/api/alert-settings`
 

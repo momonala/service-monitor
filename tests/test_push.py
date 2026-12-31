@@ -106,6 +106,14 @@ def test_markdown_alert_becomes_a_plain_title_and_body():
     assert apple.alert == {"title": "ENERGY MONITOR", "body": "No readings for 5m\nCheck the meter_id"}
 
 
+def test_alert_opens_the_item_in_the_app_that_sent_it():
+    apple = FakeApple()
+
+    push.send_markdown_alert("Bike\nMoved 250 m", apple.transport, app="find-my", item="a/b=")
+
+    assert (apple.payload["app"], apple.payload["item"]) == ("find-my", "a/b=")
+
+
 def test_longest_alert_fits_apples_limit():
     apple = FakeApple()
 

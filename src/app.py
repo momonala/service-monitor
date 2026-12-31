@@ -234,14 +234,22 @@ def stream_logs():
 
 @app.route("/api/alert", methods=["POST"])
 def send_alert():
-    """Push another project's alert to Hub. Expects JSON {message}, whose first line is the title."""
+    """Push another project's alert to Hub.
+
+    Expects JSON {message, app?, item?}. The message's first line is the title, and tapping the alert
+    opens `item` in the mini app `app`, or Service Monitor without one.
+    """
     data = request.get_json(silent=True) or {}
     message = data.get("message", "")
     if not isinstance(message, str) or not message.strip():
         return jsonify({"ok": False, "error": "message parameter required"}), 400
 
+    target = {key: data[key] for key in ("app", "item") if key in data}
+    if not all(isinstance(value, str) and value for value in target.values()):
+        return jsonify({"ok": False, "error": "app and item must be non-empty strings"}), 400
+
     try:
-        send_markdown_alert(message)
+        send_markdown_alert(message, **target)
     except PushError:
         logger.exception("Failed to push custom alert")
         return jsonify({"ok": False, "error": "failed to send alert"}), 502
