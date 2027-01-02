@@ -201,10 +201,6 @@ column is JSON: `{"<unit>": [memory_used_pct, cpu_percent, written_kb, log_entri
 These are about the Pi rather than this app:
 
 - `scripts/update-upgrade-pi.sh`: update the OS, firmware and uv. Run on the Pi.
-- `scripts/rename_project_local.sh <old> <new>`: rename a project's service files and references. Run on the Mac, from
-  that project's root.
-- `scripts/rename_service_pi.sh <old> <new>`: swap the systemd unit to the new name. Run on the Pi, from that project's
-  root, after pulling the rename.
 - `cloudflared/config.yml`: a reference copy of the tunnel config. The live one is `/etc/cloudflared/config.yml` on the
   Pi, and editing this copy changes nothing.
 
@@ -227,6 +223,5 @@ service-monitor/
 ├── static/                # CSS and plain JS, no build step
 ├── tests/                 # pytest, plus node tests in tests/js/
 ├── scripts/               # Pi maintenance
-├── cloudflared/           # Reference copy of the tunnel config
-└── install/               # systemd unit and one-time Pi setup
+└── cloudflared/           # Reference copy of the tunnel config
 ```
