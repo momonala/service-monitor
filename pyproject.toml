@@ -15,7 +15,6 @@ dependencies = [
     "pyyaml>=6.0.3",
     "requests",
     "schedule>=1.2.2",
-    "typer>=0.27.3",
 ]
 
 [tool.config]
@@ -36,7 +35,6 @@ packages = ["src"]
 
 [project.scripts]
 app = "src.app:main"
-config = "src.config:main"
 
 [tool.ruff]
 line-length = 110
